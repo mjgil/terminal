@@ -25,7 +25,7 @@ discarded without side effects, **todo** = not handled yet.
 | Sequence | Name | Status |
 | --- | --- | --- |
 | `ESC [` | CSI introducer — enter CSI parameter state | yes |
-| `ESC ]` | OSC introducer — payload currently skipped until BEL or `ESC \` | ignored (bounded OSC dispatch is required before OSC 0/2/8/52/133) |
+| `ESC ]` | OSC introducer — bounded payload buffered until BEL or `ESC \` | partial (MEM-1 caps enforced; per-class dispatch to app in task 6) |
 | `ESC 7` / `ESC 8` | DECSC / DECRC — cursor + pen | yes |
 | `ESC c` | RIS — full reset | yes |
 
@@ -79,6 +79,28 @@ Final byte with `CSI Ps... <final>`:
 
 Palette indices 0-15, the 6x6x6 cube (16-231) and the 24-step grayscale ramp
 (232-255) are resolved by the egui front-end (`apps/terminal/src/app.rs`).
+
+## Input bounds (MEM-1)
+
+Every parser buffer is capped so a malformed stream cannot grow memory without
+bound (`crates/terminal-core/src/bounds.rs`; cross-ref
+[spec-memory-budget.md](spec-memory-budget.md) MEM-1):
+
+| Class | Cap | Over-cap behaviour |
+| --- | --- | --- |
+| CSI parameter/prefix bytes | 256 B (`CSI_MAX_BYTES`) | sequence discarded, `discarded().csi_over_cap` incremented, parsing continues |
+| UTF-8 partial sequence | 4 B (`UTF8_MAX_BYTES`) | invalid prefix dropped and retried, `discarded().utf8_invalid` incremented |
+| Small OSC (0/2/4/8/10/11/12/104/110/111/112/133) | 8 KiB (`OSC_SMALL_MAX_BYTES`) | payload discarded, `discarded().osc_over_cap` incremented |
+| OSC 52 clipboard write | `clipboard_max_bytes` (default 1 MiB, `OSC52_CLIPBOARD_MAX_BYTES`) | 1 MiB accepted, 1 MiB + 1 refused, `discarded().osc_refused` incremented |
+| OSC 52 clipboard read (`?`) | n/a | denied by default (`allow_clipboard_read = false`), `discarded().osc_refused` incremented |
+| Unknown OSC class | discarded | `discarded().osc_unknown` incremented |
+| History command line | 16 KiB (`HISTORY_COMMAND_MAX_BYTES`) | truncated with `…` marker (history entries only) |
+| History output line | 64 KiB (`HISTORY_OUTPUT_LINE_MAX_BYTES`) | truncated with `…` marker (history entries only; display grid never truncated) |
+
+Accepted OSC payloads are exposed through `Terminal::take_osc()` as a bounded
+`OscPayload { selector, body, terminated_by_st }` (single-slot inbox; replaced
+payloads increment `osc_superseded()`). OSC 52 read queries are never answered
+by the parser.
 
 ## Not handled yet
 

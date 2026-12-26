@@ -62,7 +62,14 @@ apps/terminal              egui/eframe binary
      (`J K X`), insert/delete (`@ P L M`), scroll (`S T`), SGR attributes and
      colours (`m`), and cursor save/restore (`s u`); DSR (`n`), modes
      (`h`/`l`) and scroll regions (`r`) are consumed and ignored for now;
-   - OSC text is skipped until BEL (`0x07`) or ST (`ESC \`);
+   - OSC text is buffered with per-class MEM-1 bounds until BEL (`0x07`) or ST
+     (`ESC \`), then exposed as a bounded `OscPayload` via `take_osc()`;
+     over-cap/unknown payloads are discarded with `DiscardCounters`
+     (`crates/terminal-core/src/bounds.rs`);
+   - all parser buffers are bounded (CSI 256 B, UTF-8 4 B, small OSC 8 KiB,
+     OSC 52 write 1 MiB default) with discard counters; history-entry
+     truncation helpers (`truncate_command`, `truncate_output_line`) never
+     truncate the displayed grid;
    - the full sequence matrix lives in [protocol-coverage.md](protocol-coverage.md).
 3. **Screen** — `Terminal` stores a `rows * cols` grid of
    `Cell { ch, fg, bg, attrs }` plus a pen (`pen_fg`, `pen_bg`, `pen_attrs`)

@@ -14,6 +14,13 @@
 //! Wide characters, alternate screens, scroll regions and the full conformance
 //! matrix are tracked in `docs/protocol-coverage.md` and `docs/architecture.md`.
 
+mod bounds;
+pub use bounds::{
+    truncate_command, truncate_history_entry, truncate_output_line, DiscardCounters, OscPayload,
+    ParserBounds, CSI_MAX_BYTES, HISTORY_COMMAND_MAX_BYTES, HISTORY_OUTPUT_LINE_MAX_BYTES,
+    OSC52_CLIPBOARD_MAX_BYTES, OSC_SMALL_MAX_BYTES, OSC_UNKNOWN_MAX_BYTES, UTF8_MAX_BYTES,
+};
+
 /// A terminal colour: the default foreground/background, an ANSI palette index
 /// (0-15 standard/bright, 16-231 6x6x6 cube, 232-255 grayscale), or RGB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -82,7 +89,15 @@ pub struct Terminal {
     pen_attrs: Attrs,
     state: ParseState,
     csi: String,
+    csi_overflow: bool,
     utf8: Vec<u8>,
+    bounds: ParserBounds,
+    osc: Vec<u8>,
+    osc_overflow: bool,
+    osc_overflow_selector: Option<u32>,
+    discarded: DiscardCounters,
+    last_osc: Option<OscPayload>,
+    last_osc_superseded: u64,
 }
 
 impl Terminal {
@@ -104,8 +119,48 @@ impl Terminal {
             pen_attrs: Attrs::default(),
             state: ParseState::Ground,
             csi: String::new(),
+            csi_overflow: false,
             utf8: Vec::new(),
+            bounds: ParserBounds::default(),
+            osc: Vec::new(),
+            osc_overflow: false,
+            osc_overflow_selector: None,
+            discarded: DiscardCounters::default(),
+            last_osc: None,
+            last_osc_superseded: 0,
         }
+    }
+
+    /// Replace the parser bounds (used to configure `clipboard_max_bytes`).
+    pub fn set_bounds(&mut self, bounds: ParserBounds) {
+        self.bounds = bounds;
+    }
+
+    /// Current parser bounds.
+    pub fn bounds(&self) -> &ParserBounds {
+        &self.bounds
+    }
+
+    /// Counters for input discarded because it exceeded a parser bound.
+    pub fn discarded(&self) -> DiscardCounters {
+        self.discarded
+    }
+
+    /// The most recent OSC payload that fit inside its class cap, if any.
+    /// Consumers clear it with [`Terminal::take_osc`].
+    pub fn last_osc(&self) -> Option<&OscPayload> {
+        self.last_osc.as_ref()
+    }
+
+    /// Take the most recent bounded OSC payload, leaving `None` behind.
+    pub fn take_osc(&mut self) -> Option<OscPayload> {
+        self.last_osc.take()
+    }
+
+    /// Number of OSC payloads dropped because a newer one replaced them
+    /// before the app consumed them (single-slot inbox).
+    pub fn osc_superseded(&self) -> u64 {
+        self.last_osc_superseded
     }
 
     pub fn rows(&self) -> usize {
@@ -161,8 +216,10 @@ impl Terminal {
                 ParseState::OscEscape => {
                     if byte == b'\\' {
                         self.state = ParseState::Ground;
+                        self.finish_osc(true);
                     } else {
                         self.state = ParseState::Osc;
+                        self.osc_byte(byte);
                     }
                 }
             }
@@ -259,9 +316,15 @@ impl Terminal {
         match byte {
             b'[' => {
                 self.csi.clear();
+                self.csi_overflow = false;
                 self.state = ParseState::Csi;
             }
-            b']' => self.state = ParseState::Osc,
+            b']' => {
+                self.osc.clear();
+                self.osc_overflow = false;
+                self.osc_overflow_selector = None;
+                self.state = ParseState::Osc;
+            }
             b'7' => {
                 self.saved_cursor = (self.cursor_row, self.cursor_col);
                 self.saved_pen = (self.pen_fg, self.pen_bg, self.pen_attrs);
@@ -275,7 +338,9 @@ impl Terminal {
                 self.state = ParseState::Ground;
             }
             b'c' => {
+                let bounds = self.bounds.clone();
                 *self = Self::new(self.rows, self.cols);
+                self.bounds = bounds;
             }
             _ => self.state = ParseState::Ground,
         }
@@ -283,12 +348,20 @@ impl Terminal {
 
     fn csi_byte(&mut self, byte: u8) {
         if (0x40..=0x7e).contains(&byte) {
-            let params = self.parse_params();
             let final_byte = byte as char;
             self.state = ParseState::Ground;
-            self.handle_csi(final_byte, &params);
+            if self.csi_overflow {
+                self.discarded.csi_over_cap += 1;
+            } else {
+                let params = self.parse_params();
+                self.handle_csi(final_byte, &params);
+            }
         } else if (0x20..=0x3f).contains(&byte) {
-            self.csi.push(byte as char);
+            if self.csi.len() >= self.bounds.csi_max_bytes {
+                self.csi_overflow = true;
+            } else if !self.csi_overflow {
+                self.csi.push(byte as char);
+            }
         } else {
             self.state = ParseState::Ground;
         }
@@ -296,25 +369,135 @@ impl Terminal {
 
     fn osc_byte(&mut self, byte: u8) {
         match byte {
-            0x07 => self.state = ParseState::Ground,
+            0x07 => {
+                self.state = ParseState::Ground;
+                self.finish_osc(false);
+            }
             0x1b => self.state = ParseState::OscEscape,
-            _ => {}
+            _ => {
+                let buffer_cap = self
+                    .bounds
+                    .clipboard_max_bytes
+                    .max(self.bounds.osc_small_max_bytes);
+                if !self.osc_overflow && self.osc.len() < buffer_cap {
+                    self.osc.push(byte);
+                } else {
+                    if !self.osc_overflow {
+                        self.osc_overflow_selector = Self::osc_selector(&self.osc);
+                    }
+                    self.osc_overflow = true;
+                    self.osc.clear();
+                }
+            }
         }
     }
 
-    fn push_utf8(&mut self, byte: u8) {
-        self.utf8.push(byte);
-        match std::str::from_utf8(&self.utf8) {
-            Ok(text) => {
-                if let Some(ch) = text.chars().next() {
-                    self.put_char(ch);
+    /// Parse the numeric OSC selector (leading digits before `;`).
+    fn osc_selector(prefix: &[u8]) -> Option<u32> {
+        let mut value: u32 = 0;
+        let mut digits = 0usize;
+        for &byte in prefix {
+            if byte.is_ascii_digit() {
+                value = value
+                    .saturating_mul(10)
+                    .saturating_add(u32::from(byte - b'0'));
+                digits += 1;
+                if digits > 6 {
+                    return None;
                 }
-                self.utf8.clear();
+            } else if byte == b';' {
+                break;
+            } else {
+                return None;
             }
-            Err(err) if err.error_len().is_some() => {
-                self.utf8.clear();
+        }
+        if digits == 0 {
+            None
+        } else {
+            Some(value)
+        }
+    }
+
+    /// Finish an OSC sequence: accept it only when it fit its class cap and
+    /// the class policy allows it (OSC 52 read denied by default).
+    fn finish_osc(&mut self, terminated_by_st: bool) {
+        if self.osc_overflow {
+            if self.osc_overflow_selector == Some(52) {
+                self.discarded.osc_refused += 1;
+            } else {
+                self.discarded.osc_over_cap += 1;
             }
-            Err(_) => {}
+            self.osc.clear();
+            self.osc_overflow = false;
+            self.osc_overflow_selector = None;
+            return;
+        }
+        let raw = String::from_utf8_lossy(&self.osc).into_owned();
+        self.osc.clear();
+        let selector = Self::osc_selector(raw.as_bytes());
+        let cap = self.bounds.osc_cap(selector);
+        if raw.len() > cap && selector != Some(52) {
+            self.discarded.osc_over_cap += 1;
+            return;
+        }
+        match selector {
+            Some(52) => {
+                // OSC 52 "<selection>;<payload>": payload "?" is a read query.
+                let body = raw.split_once(';').map(|(_, body)| body).unwrap_or("");
+                let payload = body.rsplit_once(';').map(|(_, p)| p).unwrap_or(body);
+                if payload == "?" {
+                    if !self.bounds.allow_clipboard_read {
+                        self.discarded.osc_refused += 1;
+                        return;
+                    }
+                } else if body.len() > self.bounds.clipboard_max_bytes {
+                    self.discarded.osc_refused += 1;
+                    return;
+                }
+            }
+            Some(0) | Some(2) | Some(8) | Some(133) | Some(4) | Some(10) | Some(11) | Some(12)
+            | Some(104) | Some(110) | Some(111) | Some(112) => {}
+            _ => {
+                self.discarded.osc_unknown += 1;
+                return;
+            }
+        }
+        if self.last_osc.is_some() {
+            self.last_osc_superseded += 1;
+        }
+        self.discarded.osc_accepted += 1;
+        let mut payload = OscPayload::parse(&raw);
+        payload.terminated_by_st = terminated_by_st;
+        self.last_osc = Some(payload);
+    }
+
+    fn push_utf8(&mut self, byte: u8) {
+        if self.utf8.len() >= UTF8_MAX_BYTES {
+            self.utf8.clear();
+            self.discarded.utf8_invalid += 1;
+        }
+        self.utf8.push(byte);
+        loop {
+            match std::str::from_utf8(&self.utf8) {
+                Ok(text) => {
+                    if let Some(ch) = text.chars().next() {
+                        self.put_char(ch);
+                    }
+                    self.utf8.clear();
+                    return;
+                }
+                Err(err) if err.error_len().is_some() => {
+                    // Drop the invalid prefix bytes and retry the remainder.
+                    self.discarded.utf8_invalid += 1;
+                    let valid = err.valid_up_to();
+                    let skip = valid + err.error_len().unwrap_or(1);
+                    self.utf8.drain(..skip.min(self.utf8.len()));
+                    if self.utf8.is_empty() {
+                        return;
+                    }
+                }
+                Err(_) => return,
+            }
         }
     }
 

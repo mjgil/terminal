@@ -95,6 +95,12 @@ the viewport only.
   `docs/protocol-coverage.md` (do not reject its chunks with the 8 KiB OSC cap).
 - OSCs above their cap are discarded safely with a marker/counter; parsing
   continues; no panic/unwrap on attacker-controlled sizes.
+- **Implementation cross-reference (task 3):** caps live in
+  `crates/terminal-core/src/bounds.rs` (`ParserBounds`, `DiscardCounters`,
+  `OscPayload`, `truncate_command`, `truncate_output_line`), enforced by the
+  `Terminal` parser in `crates/terminal-core/src/lib.rs`; tests in
+  `crates/terminal-core/tests/{parser_bounds,osc_bounds,fuzz}.rs` and the
+  bounds table in `docs/protocol-coverage.md`.
 
 ---
 
