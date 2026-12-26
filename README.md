@@ -25,7 +25,8 @@ front-end.
 This is the first scaffold for the 0BSD terminal project. The current slice
 covers printable UTF-8 text, CR/LF/BS/TAB, a small CSI set
 (`H/f/A/B/C/D/G/d/E/F/J/K/m/s/u`), OSC skipping, vertical scrolling, PTY shell
-spawning, and a minimal egui view. See [docs/architecture.md](docs/architecture.md)
+spawning, window-resize plumbing (grid + PTY `TIOCSWINSZ`), and a minimal egui
+view. See [docs/architecture.md](docs/architecture.md)
 for the roadmap (attributes, wide characters, Kitty protocols, GPU renderer,
 agent surface).
 

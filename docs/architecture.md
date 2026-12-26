@@ -34,8 +34,11 @@ apps/terminal              egui/eframe binary
    cursor with pending-wrap semantics (writing at the last column arms a wrap;
    the next printable wraps to the next line, scrolling at the bottom row).
 4. **Render** — `TerminalApp::draw` paints each trimmed screen line with
-   `egui::FontId::monospace` and overlays a cursor rectangle; `request_repaint_after(16ms)`
-   keeps the PTY channel polled at roughly 60 Hz.
+   `egui::FontId::monospace` and overlays a cursor rectangle;
+   `request_repaint_after(16ms)` keeps the PTY channel polled at roughly 60 Hz.
+   `TerminalApp::sync_grid_size` fits the grid to the available pixel area and
+   forwards the new rows/cols to both `Terminal::resize` and the PTY
+   (`TIOCSWINSZ` via `Session::resize`).
 5. **Input** — `TerminalApp::forward_input` converts `Event::Text` to UTF-8
    bytes and maps special keys (Enter, Backspace, Tab, Escape, arrows, Home,
    End, Delete, PgUp/PgDn) plus Ctrl+A..Z to terminal byte sequences, then
