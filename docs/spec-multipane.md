@@ -63,15 +63,46 @@ Requirements:
 - **MP-2** One PTY per pane; no two panes share a PTY, session, reader channel
   or input target.
 - **MP-3** Every tab has exactly one root node; every split has exactly two
-  children; ratios are clamped to `[MIN_RATIO, 1-MIN_RATIO]` with `MIN_RATIO`
-  chosen so a pane can hold at least `MIN_COLS=1` column and `MIN_ROWS=1` row
-  (UI minimum practical size `MIN_PANE_COLS=20`, `MIN_PANE_ROWS=3`).
+  children. Ratios are stored weights in `(0,1)` but the **layout pass is
+  minimum-size aware**: compute pixel rects from the container and ratios, then
+  enforce each leaf minimum (`MIN_PANE_COLS=20`, `MIN_PANE_ROWS=3`, at least
+  1×1 always) by transferring deficit from the sibling subtree’s excess; if the
+  whole container cannot satisfy every leaf minimum, keep structural valid
+  rects/grids ≥1×1, clip panes that do not fit, and show the “pane too small”
+  hint (never panic or oscillate). The distribution algorithm is deterministic
+  and must also be stable when the outer window shrinks.
 - **MP-4** Focus is always exactly one pane (or "no focus" only while a modal
   dialog owns input). Closing the focused pane moves focus to its nearest
   sibling/ancestor leaf; closing the last pane closes the tab.
-- **MP-5** Every leaf's grid size equals its pixel rect divided by cell metrics
-  (subject to min 1×1), and any grid size change calls `Terminal::resize` and
-  `Session::resize` (`TIOCSWINSZ`) for that pane only.
+- **MP-5** Every leaf's grid size equals its laid-out pixel rect divided by cell
+  metrics (subject to min 1×1), and any grid size change calls
+  `Terminal::resize` and `Session::resize` (`TIOCSWINSZ`) for that pane only.
+- **MP-6** PTY output for each pane is delivered through a **bounded** channel;
+  the drain loop caps bytes processed per frame (see [spec-memory-budget.md](spec-memory-budget.md),
+  MEM-3) so a noisy pane cannot starve input or grow memory.
+- **MP-7** A slow/blocked pane must not block others: reading is per-pane
+  (thread or shared poller); rendering iterates panes independently; history
+  indexing is enqueued asynchronously and never blocks the PTY reader.
+- **MP-8 Scrollback viewport:** each pane renders its scrollback ring with an
+  independent scroll offset (`viewport_offset`), wheel/PageUp/PageDown/keyboard
+  scrolling, and follow-tail (offset 0 when at bottom/new output depending on
+  config). Scrolling never writes bytes to the PTY and never changes the pane’s
+  grid/PTY size; resizing or clearing bounds the offset; exiting scrollback
+  returns to the live tail.
+- **MP-9 Selection, copy/paste and OSC 52:** support cell/word/line selection
+  with mouse drag (double-click word, triple-click line) and keyboard selection
+  actions; copy selected plain text to system clipboard and primary selection
+  (Linux); paste goes to the focused pane and honors bracketed paste when active;
+  copy buffer is bounded (≤ `clipboard_max_bytes`, default 1 MiB). OSC 52
+  **write** is allowed up to `clipboard_max_bytes` (default 1 MiB) and
+  **read/query (`?`) is denied by default**; both configurable
+  (`clipboard.osc52_write = "allow" | "deny"`, default `allow`;
+  `clipboard.osc52_read = "deny"` default).
+- **MP-10 OSC dispatch and window title:** `terminal-core` exposes a bounded,
+  per-class OSC dispatch callback to the app for OSC 0/2 (tab/window title,
+  sanitized, bounded), OSC 8 hyperlinks, OSC 133 shell-integration marks and
+  OSC 52 clipboard. Unknown or over-cap OSC payloads are ignored with counters;
+  per-class caps follow MEM-1 in [spec-memory-budget.md](spec-memory-budget.md).
 
 ---
 
@@ -129,12 +160,19 @@ a visible one-line warning and still spawns the shell.
   bound to configurable keys.
 - **Equalize**: set all split ratios in the tab (or the targeted subtree) to 0.5.
 - **Zoom/maximize pane**: temporarily render only the focused pane filling the
-  tab rect (its grid resizes to the full tab size, PTY resized); toggling restores
-  the tree and each pane’s previous rect and grid/PTY size. Only one zoomed pane
-  per tab. Closing or moving focus while zoomed exits zoom first.
-- **Minimum sizes**: clamp drags/ratios so leaves stay ≥ practical minimum; if
-  the tab is too small for its tree, render clipped panes with a visible
-  “pane too small” hint rather than panic or zero-sized grids.
+  tab rect. **This deliberately resizes its grid to the full tab size and sends
+  `TIOCSWINSZ` to its PTY** (matching iTerm2/Terminator maximize behaviour);
+  toggling restores the tree and each pane’s previous rect and grid/PTY size.
+  Consequence: running TUIs (`vim`, `less`, `tmux`, progress UIs) may reflow on
+  zoom and unzoom; document this in the user guide and test both directions.
+  Only one zoomed pane per tab; closing or moving focus while zoomed exits zoom
+  first. (A non-resizing letterbox zoom is a future option, not v1.)
+- **Minimum sizes and shrinking containers**: use the minimum-size-aware
+  distribution in MP-3, not a split-time clamp alone. Ratios persist as weights;
+  on every container resize recompute rects with deficit/excess redistribution
+  so leaves stay at or above practical minimum where space allows; when the
+  container is too small for all leaves, clip panes with the hint and keep
+  grids ≥1×1. Tests must shrink the outer window across the threshold.
 
 ### 3.5 Move/swap/arrange
 
@@ -151,12 +189,31 @@ a visible one-line warning and still spawns the shell.
 
 ### 3.6 Input routing
 
-- Keyboard events go only to the focused pane; mouse wheel goes to the pane under
-  the pointer (with modifier rules documented in config); clipboard paste goes to
-  the focused pane.
+- Keyboard events go only to the focused pane; mouse wheel scrolls the pane
+  under the pointer (scrollback viewport when not mouse-reporting; with
+  modifier/shift rules documented in config); clipboard paste goes to the
+  focused pane.
 - IME composition events are routed to the focused pane; switching focus cancels
   an in-progress composition safely.
 - Text flow control (`Ctrl+S`/`Ctrl+Q`) is per-pane PTY, unchanged.
+
+### 3.7 Scrollback viewport, selection, clipboard, OSC dispatch
+
+- **Scrollback viewport**: wheel or `PageUp`/`PageDown` (configurable) scrolls
+  the focused pane’s ring; a visible scroll indicator shows offset; typing or
+  reaching the bottom resumes follow-tail (`scroll_on_output` configurable).
+  The live grid/PTY is untouched; only rendering chooses rows from the ring.
+- **Selection**: drag selection inside one pane only (cross-pane selection is
+  out of scope v1); selection clears on click/escape/pane close; selected text
+  is plain UTF-8 with trailing spaces trimmed; copy action writes to system
+  clipboard and, on Linux, primary selection; paste honors bracketed paste
+  (`?2004`) and inserts newline-confirming behavior if configured.
+- **OSC 52 clipboard**: bounded writes (`clipboard_max_bytes`, default 1 MiB)
+  allowed by default; reads/queries denied by default; both configurable and
+  logged/counted; denied/oversized payloads are dropped without blocking output.
+- **OSC 0/2 title**: updates tab title and window title if no user-pinned title;
+  control characters and over-cap text are sanitized/truncated; OSC 8 hyperlinks
+  are stored per cell for hover/open; OSC 133 marks forward to history capture.
 
 ---
 
@@ -172,12 +229,8 @@ Tab -> PaneTree layout (rects)
           UI input -> focused pane Session::write (or broadcast set)
 ```
 
-- **MP-6** PTY output for each pane is delivered through a **bounded** channel;
-  the drain loop caps bytes processed per frame (see [spec-memory-budget.md](spec-memory-budget.md),
-  MEM-3) so a noisy pane cannot starve input or grow memory.
-- **MP-7** A slow/blocked pane must not block others: reading is per-pane
-  (thread or shared poller); rendering iterates panes independently; history
-  indexing is enqueued asynchronously and never blocks the PTY reader.
+- MP-6 and MP-7 apply to this pipeline: bounded per-pane channels, per-frame
+  byte caps, and independent pane progress with async history indexing.
 
 ---
 
@@ -205,6 +258,21 @@ Shortcut storage and conflict rules live in the config reference (planned); the
 spec fixes the action names and semantics. In-app settings/palette must expose
 every action.
 
+**Action → axis mapping (normative):** use one enum/helper in code
+(`SplitAxis::{Horizontal, Vertical}`) and the same names in `layouts.toml`; UI
+labels must state the direction so they cannot drift from the data model.
+
+| Action / UI label | `axis` value | Layout meaning |
+| --- | --- | --- |
+| Split Right (side-by-side) | `"horizontal"` | `first` left, `second` right; divider is vertical |
+| Split Down (stacked) | `"vertical"` | `first` top, `second` bottom; divider is horizontal |
+| iTerm2 “Split Vertically” | maps to **Split Right** / `"horizontal"` | iTerm names the divider orientation; use direction labels in UI |
+| iTerm2 “Split Horizontally” | maps to **Split Down** / `"vertical"` | same note |
+
+Add scrollback/selection/clipboard actions to the shortcut table as defaults
+(e.g., `Cmd/Ctrl+Shift+C` copy, `Cmd/Ctrl+Shift+V` paste, `Shift+PageUp/PageDown`
+scrollback page, `Cmd/Ctrl+F` find in scrollback when implemented).
+
 ---
 
 ## 6. iTerm2 / Terminator parity matrix
@@ -225,7 +293,11 @@ out of scope.
 | Saved window/tab arrangements | yes (restore) | yes (saved layouts) | **v1** ([spec-layouts-and-profiles.md](spec-layouts-and-profiles.md)) |
 | Profiles per pane | yes | yes | **v1** |
 | Working-directory inheritance | yes | yes | **v1** |
-| Pane title/status customization | yes | yes | **v1** (title from OSC + profile) |
+| Pane title/status customization | yes | yes | **v1** (title from OSC 0/2 + profile) |
+| Scrollback viewport + page scrolling | yes | yes | **v1** (MP-8) |
+| Selection, copy/paste, OSC 52 | yes | yes | **v1** (MP-9) |
+| Scrollback search | yes | yes | **v1** (history picker) / **v1.1** in-scrollback find |
+| Window title from OSC 0/2 | yes | yes | **v1** (MP-10) |
 | Tab colors / badges | yes | limited | **v1.1** |
 | Drag tab out to new window | yes | yes | **v1.1** |
 | Split pane drag/drop move | yes | yes | **v1.1** |
@@ -266,7 +338,10 @@ out of scope.
 ## 9. Memory notes (summary)
 
 - Per-pane state is the dominant cost; every pane obeys the per-pane scrollback
-  and grid budget and a pane close must return memory to baseline.
+  and grid budget and a pane close must return memory to baseline. Scrollback
+  uses the compact text+style-run representation frozen in
+  [spec-memory-budget.md](spec-memory-budget.md) B3 (not a dense cell grid per
+  line), with the 2 MiB byte cap enforced against encoded bytes.
 - Thread/stack count grows with panes; budget stacks and prefer smaller stack
   sizes or a shared poller (see MEM-4 in [spec-memory-budget.md](spec-memory-budget.md)).
 - Pane tree rendering must not clone per-pane grids per frame (borrow rows /
@@ -290,11 +365,30 @@ out of scope.
   close focused leaf updates focus; closing last pane emits tab-close; no reused IDs.
 - Swap/move (when implemented) preserves state, updates rects, keeps focus valid.
 
+**Scrollback / selection / clipboard / OSC (unit + integration)**
+- MP-8: scroll offset independent per pane; wheel/PageUp/PageDown moves viewport
+  without writing to PTY or resizing; typing/follow-tail returns to live; resize
+  bounds offset; ring display uses compact representation.
+- MP-9: mouse drag word/line selection copies bounded plain text; paste honors
+  bracketed paste; OSC 52 write allowed ≤1 MiB, oversize denied, read/query
+  denied by default; clipboard/selection cleared on focus/pane close; config
+  toggles verified.
+- MP-10: OSC 0/2 updates tab/window title (sanitized/truncated); OSC 8 records
+  link per cell; OSC 133 forwards marks; unknown/oversize OSC ignored with
+  counters; per-class caps (MEM-1) tested.
+
+**Layout algorithm (unit)**
+- MP-3: random trees and **shrinking containers** → minimum-size deficit
+  redistribution, deterministic rects, sum equals parent, clip/hint when the
+  container cannot satisfy minima; ratio weights remain valid.
+- Action→axis mapping table tested (Split Right → `"horizontal"`, Split Down →
+  `"vertical"`) in code/config round-trip.
+
 **Integration**
 - Spawn 8 panes in one tab, run distinct output/input per pane, verify isolation
   (typing in focused pane reaches only that PTY; broadcast reaches the set).
 - PTY resize propagation: run `stty size`/`tput cols` per pane after divider drag
-  and zoom.
+  and zoom; verify deliberate zoom reflow with `vim`/`less` and restore on unzoom.
 - Spawn failure (bad `SHELL`/cwd) shows failed pane and retry works.
 - Repeated 500 split/close cycles: fd/thread/memory baseline check.
 
@@ -319,6 +413,13 @@ out of scope.
    style). v1: tab-wide toggle + per-pane exclude flag; groups in v1.1.
 4. **Minimum pane size**: exact pixel/min-col thresholds to finalise with font
    metrics; proposed `20 cols × 3 rows`.
-5. **Split axis naming in UI**: use iTerm’s “Split Vertically/Horizontally”
-   wording or “Split Right/Down”? Proposed: menu says “Split Right” / “Split Down”
-   and config uses `axis = "horizontal" | "vertical"`.
+5. **Split axis naming in UI**: resolved to direction labels “Split Right” /
+   “Split Down” with explicit action→axis mapping table in §5 (iTerm2’s
+   “Vertically/Horizontally” wording mapped in docs); confirm in user testing.
+6. **Zoom reflow**: resolved deliberately to resize grid+PTY on zoom/unzoom,
+   matching iTerm2/Terminator; note TUI reflow in user guide. Confirm users do
+   not require non-resizing letterbox zoom.
+7. **Scrollback search**: v1 history picker covers persisted command/output
+   search; in-scrollback find bar is v1.1.
+8. **OSC 52 defaults**: write allowed ≤1 MiB, read/query denied; confirm whether
+   write should require a prompt on some platforms.

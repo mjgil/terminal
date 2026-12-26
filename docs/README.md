@@ -16,6 +16,8 @@
 - [History index](spec-history-index.md) — per-pane and global history, ordering (current session panes first, then most recent overall), retention.
 - [Layouts and profiles](spec-layouts-and-profiles.md) — saved multi-pane layouts and single-pane tabbed configurations, with/without starting locations.
 - [Memory budget](spec-memory-budget.md) — bounded memory, low-memory survival, eviction, SQLite/index limits, chat-log lessons applied.
+- [Memory lessons from chat logs](memory-lessons-from-chat-logs.md) — durable summary of the chat-derived memory rules applied.
+- [Task list (2026-12-26 revision 2)](task-list-2026-12-26-r2.md) — updated implementation breakdown (supersedes the initial 38-task list).
 
 ## Planned documents
 

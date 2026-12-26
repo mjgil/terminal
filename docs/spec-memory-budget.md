@@ -1,14 +1,16 @@
 # Spec: memory budget and low-memory survival
 
-Status: **Draft** (accepted direction) · Last updated: 2026-12-26  
+Status: **Draft** (accepted direction) · Last updated: 2026-12-26 (review revision)  
 Related: [Architecture](architecture.md) · [Multi-pane](spec-multipane.md) ·
-[History index](spec-history-index.md) · [Layouts and profiles](spec-layouts-and-profiles.md)
+[History index](spec-history-index.md) · [Layouts and profiles](spec-layouts-and-profiles.md) ·
+[Memory lessons from chat logs](memory-lessons-from-chat-logs.md)
 
 > **Why this exists:** previous terminal/TUI/desktop attempts in our chat history
-> died or degraded from memory growth. This spec turns the lessons extracted
-> into `programming-chat-memory-20261106/lessons/` (see §7) into explicit,
-> testable budgets and pressure behaviour, so `terminal` degrades gracefully
-> instead of being OOM-killed.
+> died or degraded from memory growth. This spec turns the reviewed chat-log
+> lessons (summarized in the repository at
+> [memory-lessons-from-chat-logs.md](memory-lessons-from-chat-logs.md)) into
+> explicit, testable budgets and pressure behaviour, so `terminal` degrades
+> gracefully instead of being OOM-killed.
 
 ---
 
@@ -20,9 +22,10 @@ Related: [Architecture](architecture.md) · [Multi-pane](spec-multipane.md) ·
 - Survive low-RAM hosts and floods: no unbounded channels/buffers, no
   per-frame growth, no refused allocation panics from attacker-controlled sizes.
 - Graceful degradation under memory pressure (shed caches/scrollback, pause
-  indexing, keep input responsive) before an OOM kill.
+  indexing, keep input responsive) before an OOM kill; **no destructive default**.
 - Measurable budgets with CI/soak gates and `--memory-report` diagnostics.
-- Optional launcher hard cap that does not kill the calling shell.
+- Optional launcher hard cap that does not kill the calling shell and preserves
+  GUI session access.
 
 **Non-goals**
 - A hard real-time guarantee or a kernel-enforced RSS ceiling on macOS.
@@ -34,14 +37,11 @@ Related: [Architecture](architecture.md) · [Multi-pane](spec-multipane.md) ·
 
 ## 2. Current-code risks (audit, 2026-12-26)
 
-The current slice is small but already has patterns that must not scale into
-multi-pane/history code:
-
 | Location | Observed | Risk | Requirement |
 | --- | --- | --- | --- |
 | `apps/terminal/src/session.rs` | `mpsc::channel()` (unbounded); one reader thread per session with `[0u8; 8192]` and a fresh `Vec` per chunk | Output flood grows the channel/frame heap; no backpressure | MEM-2, MEM-4 |
 | `apps/terminal/src/app.rs` | `while let Ok(chunk) = self.rx.try_recv()` drains everything per frame; paints every cell with egui painter | One noisy pane can starve input/render; per-frame allocation/repaint cost scales with panes × cells | MEM-3, MEM-5 |
-| `crates/terminal-core/src/lib.rs` | `csi: String`, `utf8: Vec<u8>` have no explicit cap; `cells` is `rows*cols` with no scrollback yet | Malformed escape/UTF-8 stream can grow buffers; scrollback addition will multiply per-pane memory | MEM-1, MEM-6 |
+| `crates/terminal-core/src/lib.rs` | `csi: String`, `utf8: Vec<u8>` have no explicit cap; OSC payloads are skipped without a bounded dispatcher; `cells` is `rows*cols` with no scrollback yet | Malformed stream can grow buffers; OSC 52/Kitty/OSC 133 need per-protocol bounds; scrollback addition multiplies per-pane memory | MEM-1, MEM-6 |
 | `apps/terminal/src/app.rs` | Full-window single terminal; no scrollback/history | New pane/history features must land with budgets from day one | MEM-6, MEM-7, MEM-8 |
 | `Cargo.toml` | `ship` profile uses `lto=true`, `codegen-units=1`; `release` uses `lto=false` | LTO builds can exceed small CI containers (chat-log lesson) | MEM-12 |
 
@@ -50,29 +50,51 @@ multi-pane/history code:
 ## 3. Memory budgets (normative defaults; tune only with measurement)
 
 All sizes are per-process unless stated. “Soft” budgets trigger degradation;
-“hard” caps refuse an operation or prune data.
+“hard” caps refuse an operation or prune data. Numbers marked *initial* are
+unverified targets until task 22/40 baselines are measured.
 
 | # | Component | Default budget | Hard cap / behaviour |
 | --- | --- | --- | --- |
-| B1 | Baseline UI + core + one pane (RSS) | Target set after first profile; initial target **≤ 80 MiB RSS** idle in release build | Record as CI baseline; regression gate ±10 % unless explained |
-| B2 | Per-pane terminal grid + scrollback + history ring | **≤ 4 MiB** default | **≤ 16 MiB** hard per pane; oldest scrollback dropped/spilled |
-| B3 | Scrollback (in-memory ring) | `scrollback.max_lines = 5000`, `scrollback.max_bytes = 2 MiB` (whichever first) | Drop oldest lines; keep viewport/top screen intact |
-| B4 | Per-pane PTY output queue | **≤ 256 KiB** queued, **≤ 64 KiB** processed per frame per pane | Backpressure reader (pause/block) when full; coalesce chunks |
-| B5 | History writer queue | **≤ 2 MiB** or **4096 entries** | Drop oldest `output` entries (never block PTY); record drop counter |
+| B1 | Baseline UI + core + one pane (RSS) | *initial* target **≤ 80 MiB RSS** idle in release build | Record as pinned-runner baseline; regression gate on pinned runner with wider band (§6.2) |
+| B2 | Per-pane terminal grid + scrollback + history ring | **≤ 4 MiB** default | **≤ 16 MiB** hard per pane; oldest scrollback dropped/spilled; admission conjunctive with B11/B12 |
+| B3 | Scrollback (in-memory ring) | `scrollback.max_lines = 5000` (ceiling) and `scrollback.max_bytes = 2 MiB` **actual representation bytes**, whichever first | See representation freeze below; drop oldest lines; keep viewport/top screen intact |
+| B4 | Per-pane PTY output queue | **≤ 256 KiB** queued, **≤ 64 KiB** processed/frame/pane | Backpressure reader (pause/block) when full; coalesce chunks |
+| B5 | History writer queue | **≤ 2 MiB** or **4096 entries** | Drop oldest `output` entries (commands kept when possible), record drop counter; never block PTY |
 | B6 | History DB on disk | `history.max_db_bytes = 128 MiB` | Prune closed-pane/inactive entries in chunks; alert on disk full |
 | B7 | SQLite page cache | `PRAGMA cache_size = -8192` (~8 MiB) | `PRAGMA mmap_size = 0`; bounded WAL (~2 MiB with autocheckpoint 500 pages, checkpointed) |
 | B8 | Glyph/image cache (GPU or egui textures) | **≤ 32 MiB** estimated | LRU eviction; drop to minimum under pressure |
-| B9 | Worker threads / stacks | Reader thread per pane with requested stack **≤ 512 KiB**; prefer shared poller as pane count grows; cap I/O threads (e.g., 4) + per-pane reader stacks accounted | Cap total thread stacks (virtual reservations) per chat-log lesson; refuse pane creation beyond budget with clear message |
+| B9 | Worker threads / stacks (all threads) | Account every thread: main/winit event loop, GPU/render driver threads, SQLite writer, per-pane PTY readers (requested stack ≤ 512 KiB each), optional helper, pressure poller | Cap total reserved stack bytes and thread count; cap I/O threads (e.g., 4) + per-pane readers; refuse new panes beyond thread/pane budget with clear message |
 | B10 | Index/search query temporaries | **≤ 4 MiB** per query; time budget 250 ms | Cancel/debounce stale queries; LIMIT results |
 | B11 | App soft total across panes | **256 MiB** (configurable) | Enter pressure mode (§5); scale budgets by pane count dynamically |
-| B12 | Panes per window/layout | 64 panes (`layout.max_panes`) | Admission error beyond limit — never OOM |
+| B12 | Panes per window/layout | `layout.max_panes = 64` AND `min(64, available_budget / per-pane_reserve)` | **Admission check is conjunctive with B11:** refuse pane creation when either the pane cap or remaining soft budget (after reserve) is insufficient; clear error, never OOM |
 
-**MEM-1** Every allocation driven by external bytes must be bounded *before*
-allocation: CSI parameter buffer (e.g., max 256 bytes), OSC payload (max 8 KiB,
-discard with state marker beyond), UTF-8 partial buffer (max 4 bytes), decoded
-output line (64 KiB), command line (16 KiB), layout arrays (tabs/panes caps).
-On overflow, discard the rest of the sequence/line safely and keep parsing;
-never `unwrap()`/panic on malformed input.
+**B3 scrollback representation (frozen for task implementation):** scrollback
+must not store a full `Cell { ch: char, fg: Color, bg: Color, attrs }` grid per
+line (about 20–24 B/cell, so 5,000 × 80 cells is ~8–13 MiB and would violate the
+2 MiB cap). Implement a compact line representation: UTF-8 text plus
+run-length-encoded style runs (`StyleRun { len, fg, bg, attrs }`) and a width/
+wrap marker; byte accounting is `text.len() + 12 * style_runs.len() + fixed
+line overhead`, and the 2 MiB cap is enforced against that actual encoded size.
+The 5,000-line value is an upper bound; wide or heavily styled output will reach
+2 MiB first (typically ~1,000–2,000 lines at 80 columns). Add a const/size test
+documenting `Cell` size and a test asserting the 2 MiB cap trips before an
+unbounded line count. The displayed grid remains a dense `Cell` grid sized to
+the viewport only.
+
+**MEM-1 (bounded input before allocation, per protocol class):**
+- CSI parameter buffer ≤ 256 B, UTF-8 partial buffer ≤ 4 B, command line ≤ 16 KiB.
+- History output-line entry cap = 64 KiB **for history entries only**; the
+  displayed grid and scrollback ring are never truncated by this cap.
+- OSC payloads are dispatched with per-class caps, not one blanket 8 KiB rule:
+  small classes (title OSC 0/2, hyperlink OSC 8, shell-integration OSC 133,
+  colour queries) ≤ 8 KiB; **OSC 52 clipboard write** up to
+  `clipboard_max_bytes` (default 1 MiB) when clipboard policy allows, with
+  explicit truncation/refusal beyond; OSC 52 read (query) is denied by default
+  ([spec-multipane.md](spec-multipane.md) MP-9). Kitty graphics uses the APC
+  path, not OSC, and gets a separate bounded per-image budget documented in
+  `docs/protocol-coverage.md` (do not reject its chunks with the 8 KiB OSC cap).
+- OSCs above their cap are discarded safely with a marker/counter; parsing
+  continues; no panic/unwrap on attacker-controlled sizes.
 
 ---
 
@@ -85,18 +107,18 @@ never `unwrap()`/panic on malformed input.
 - **MEM-3 (off-thread drain and batching)** Parsing/rendering per frame has a
   byte/time cap; a fast flood is processed over multiple frames. Never clone the
   whole chunk queue or per-cell row data each frame.
-- **MEM-4 (thread budget)** Avoid one OS thread per pane where a shared poller
-  can serve many PTYs. If per-pane threads are kept for v1 simplicity: request
-  small stacks (`Builder::stack_size(256*1024)` or 512 KiB), account virtual
-  stack reservations for many panes, and join threads on pane close. Verify
-  RSS/page-touched and mapping counts scale acceptably at 32 panes.
+- **MEM-4 (thread budget)** Enumerate and account **all** threads in B9. Avoid
+  one OS thread per pane where a shared poller can serve many PTYs. If per-pane
+  threads are kept for v1: request small stacks (`Builder::stack_size(256*1024)`
+  or 512 KiB), account virtual stack reservations for many panes, join threads
+  on pane close, and measure RSS/page-touched and mapping counts at 32 panes.
 - **MEM-5 (render discipline)** Borrow cells row-by-row or paint from a reused
   visible buffer; no per-frame `String`/`Vec` allocation per cell; reuse buffers
   for input bytes, formatter output and search; bound glyph atlas (B8) and clear
   per-frame UI temporaries.
-- **MEM-6 (scrollback + history ring)** Scrollback lives in a bounded ring
-  (B3); a full line is stored once (no duplicate viewport copy); resizing
-  discards/reflows within the cap; closing a pane frees grid, scrollback,
+- **MEM-6 (scrollback + history ring)** Scrollback lives in the bounded ring
+  representation (B3); a full line is stored once (no duplicate viewport copy);
+  resizing discards/reflows within the cap; closing a pane frees grid, scrollback,
   channels and history stream promptly. No process-lifetime arena for
   runtime-mutable state: use a freeing heap allocator and expose retained-byte
   counters per component.
@@ -107,7 +129,7 @@ never `unwrap()`/panic on malformed input.
   - *Live ownership* (panes, PTYs, sessions, writer queue ownership): never
     evicted under pressure; reserve capacity at admission and return it only on
     verified close so active work isn't lost. A full registry yields an explicit
-    refusal message.
+    refusal message. Pane admission checks both B12 and remaining B11 budget.
 - **MEM-8 (SQLite history index)** Use bounded pragmas from B7; run
   `PRAGMA wal_checkpoint(TRUNCATE)` at startup to clear an uncheckpointed WAL;
   batch inserts (256 entries / 250 ms); chunk retention deletes (~10k rows per
@@ -116,26 +138,29 @@ never `unwrap()`/panic on malformed input.
   (e.g., release cached statements/pages). Do all DB work on a writer thread;
   initial backfill/rebuild runs in a helper subprocess or low-priority worker if
   it can spike the UI process.
-- **MEM-9 (no unbounded parse/index state)** History index queues, pane
-  metadata maps, notification lists and search histories are bounded by
-  count/bytes; `text_hash` dedup caches use the same LRU admission rule.
+- **MEM-9 (no unbounded parse/index state)** History index queues, pane metadata
+  maps, notification lists and search histories are bounded by count/bytes;
+  `text_hash` dedup caches use the same LRU admission rule.
 - **MEM-10 (counters/traces)** Maintain retained-byte counters for at least:
   viewport grids, scrollback ring, per-pane metadata, PTY queues, history writer
-  queue, SQLite page cache/WAL, glyph/image caches, UI buffers. Expose via
-  `terminal --memory-report` (text/JSON: component counters, RSS, peak RSS,
-  panic-free snapshot) and in tests. Lifecycle traces must include cache buckets,
-  and pruning a node must zero its bucket.
+  queue, SQLite page cache/WAL, glyph/image caches, UI buffers, thread stacks.
+  Expose via `terminal --memory-report` (text/JSON: component counters, RSS,
+  peak RSS, pressure level, panic-free snapshot) and in tests. Lifecycle traces
+  must include cache buckets, and pruning a node must zero its bucket.
 - **MEM-11 (eviction determinism)** Eviction order is deterministic and tested:
   oldest scrollback lines → oldest closed-pane history → inactive-session cache
   → glyph atlas LRU. Active pane viewport is never evicted; active pane history
   is only trimmed by its own per-pane cap.
 - **MEM-12 (build/CI memory is separate from runtime memory)** Release tests run
   on the non-LTO `release` profile. The `ship` profile (`lto=true`,
-  `codegen-units=1`) must document its compile-memory requirement and run
-  serialized in bounded containers — an 8 GiB cgroup previously SIGKILLed rustc
-  before tests started; give LTO builds ≥ 14 GiB or build outside the capped
-  unit. Never attribute a pre-test SIGKILL to app memory or change release flags
-  before checking kernel/container OOM evidence.
+  `codegen-units=1`) documents ≥14 GiB compile memory (or serialized build);
+  never attribute a pre-test SIGKILL to app memory or change release flags before
+  checking kernel/container OOM evidence.
+- **MEM-13 (low-memory status/recovery)** Returning to Normal restores budgets
+  lazily (do not immediately reload all caches; refill on demand) and emits one
+  transition status event per change.
+- **MEM-14 (optional launcher hard cap)** `--memory-max` follows §5.3; default
+  runtime pressure behaviour is non-destructive.
 
 ---
 
@@ -156,34 +181,45 @@ never `unwrap()`/panic on malformed input.
   watchdog) and keep pollers allocation-free; cache procfs handles between polls
   rather than reopening per tick.
 
-### 5.2 Pressure mode ladder
+### 5.2 Pressure mode ladder (non-destructive default)
 
 | Level | Trigger | Actions |
 | --- | --- | --- |
 | **Normal** | signals healthy | normal budgets |
-| **Elevated** | signal warns or soft total (B11) crossed | flush SQLite WAL + release memory; clear temporary query buffers; reduce inactive caches to 50 %; pause backfill/index rebuild |
-| **Pressure** | low available memory / cgroup near `MemoryHigh` | trim every pane’s in-memory scrollback to `min(256 KiB, B3)` (oldest dropped; already-persisted lines remain in DB); drop glyph/image cache to minimum; shrink writer queue to 512 KiB (drop output entries as needed); reduce per-frame processing caps; show a one-line status/banner; keep focused pane responsive |
-| **Critical / hard cap** | cgroup `MemoryMax` or explicit `--memory-max` hit; RSS watchdog exceeds hard cap | first free all caches/scrollback; close oldest non-focused/closed panes if `oom_action = "close-oldest-pane"` (default) and notify; exit cleanly if `oom_action = "exit"`; never panic, never silently kill sibling shells |
+| **Elevated** | signal warns or soft total (B11) crossed | flush SQLite WAL + release memory; clear temporary query buffers; reduce inactive caches to 50 %; pause backfill/index rebuild; **refuse new pane admission only if B11/B12 reserve insufficient** with clear message |
+| **Pressure** | low available memory / cgroup near `MemoryHigh` | trim every pane’s in-memory scrollback to `min(256 KiB, B3)` (oldest dropped; persisted lines remain in DB); drop glyph/image cache to minimum; shrink writer queue to 512 KiB (drop output entries as needed); reduce per-frame processing caps; show a one-line status/banner; keep focused pane responsive; refuse new panes/tabs with clear refusal message |
+| **Critical / hard cap** | cgroup `MemoryMax` or explicit `--memory-max` hit; RSS watchdog exceeds hard cap | first free all caches/scrollback; then apply the configured `oom_action`: **default `"degrade"`** = refuse new panes, drop caches/scrollback, show warning, continue with the current panes; opt-in `"close-oldest-pane"` = close oldest non-focused pane(s) and notify; `"exit"` = attempt clean shutdown (flush budget, no panic). Never silently kill sibling shells |
 
+- **No user shell/job is closed by default.** `close-oldest-pane`/`exit` are
+  explicit opt-ins for hard-cap configurations. The default hard-cap behavior
+  degrades and refuses new admissions.
 - **MEM-13** Returning to Normal restores budgets lazily (do not immediately
   reload all caches; refill on demand).
 - **MEM-14** User-visible: a one-line status when degradation starts/ends;
   `--memory-report` shows current level and counters; no modal dialogs that
   allocate heavily during pressure.
 
-### 5.3 Optional launcher hard cap (opt-in)
+### 5.3 Optional launcher hard cap (opt-in, systemd-user Linux only in v1)
 
-- `terminal --memory-max 512M` (Linux): re-exec the app inside a dedicated
-  transient systemd user unit/scope with cgroup v2: `MemoryHigh` below
-  `MemoryMax`, `MemorySwapMax=0` (do not hide pressure in swap), a `TasksMax`
-  cap, `OOMPolicy=kill`; the calling shell stays outside the unit. If the user
-  manager lacks delegation, use the system manager with explicit user/group/cwd.
-  Verify applied limits by reading cgroup files after launch, not just the
-  wrapper command line.
-- macOS: sampled physical-RSS watchdog (e.g., 100 ms) enforcing the configured
-  budget; document that polling allows temporary overshoot and is not a strict
-  kernel address-space bound (virtual reservations, GPU memory and child
-  processes are outside it).
+- **Linux v1 scope:** `terminal --memory-max 512M` is supported only when a
+  systemd **user manager** with delegated cgroup v2 memory controller and the
+  session D-Bus are available. Launch the app inside a dedicated transient user
+  unit/scope with `MemoryHigh < MemoryMax`, hard `MemoryMax`, `MemorySwapMax=0`,
+  a `TasksMax` cap, `OOMPolicy=kill`, while the calling shell stays outside the
+  unit. Forward the GUI/session environment explicitly (at least `DISPLAY`,
+  `WAYLAND_DISPLAY`, `XAUTHORITY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`,
+  `XDG_CURRENT_DESKTOP`, and the Wayland/portal socket paths; preserve
+  portals/AT-SPI access). Verify effective cgroup files (`memory.high`,
+  `memory.max`, `memory.swap.max`, `pids.max`) after launch rather than trusting
+  the wrapper command line.
+- **Non-systemd Linux or missing user manager/controller:** refuse
+  `--memory-max` with a clear error explaining the requirement; do **not** run a
+  silent fallback that loses session bus/display access. The user can still run
+  the app under their own externally configured cgroup.
+- **macOS:** sampled physical-RSS watchdog (e.g., 100 ms) enforcing the
+  configured budget; document that polling allows temporary overshoot and is not
+  a strict kernel address-space bound (virtual reservations, GPU memory and
+  child processes are outside it).
 - Never put the caller shell in the same memory-limited unit; test that
   exhausting the budget leaves the calling shell alive.
 
@@ -205,60 +241,67 @@ never `unwrap()`/panic on malformed input.
 ### 6.2 Automated gates
 
 **Unit**
-- MEM-1: malformed input tests for max CSI/OSC/UTF-8/output/command bounds;
-  assert parser continues after overflow without panic and without growth.
-- Ring/eviction determinism (MEM-11); oversized cache admission refusal (MEM-7);
-  layout `max_panes` refusal (B12).
-- SQLite pragmas/version/recovery and chunked-retention tests.
+- MEM-1: malformed input tests for per-class CSI/OSC/UTF-8/history-output/command
+  bounds (including OSC 52 up to 1 MiB and rejection above; OSC 8/133 small;
+  display grid not truncated); assert parser continues after overflow without
+  panic and without growth.
+- Ring representation/eviction determinism (MEM-11/B3 byte accounting and
+  `Cell` size const); oversized cache admission refusal (MEM-7); layout
+  `max_panes` + B11 conjunctive admission refusal (B12).
+- SQLite pragmas/version/recovery/trigger integrity and chunked-retention tests.
 
 **Integration / soak**
 - Flood test: 8–32 panes, each `yes`/`cat` large output for 60 s; assert per-pane
   B4 cap honored, UI responsive, RSS bounded by B2×panes + baseline and returns
   toward baseline after output stops (`kill` children).
 - Pane lifecycle: 1,000 open/split/close cycles; RSS/threads/fds return to
-  baseline (no leak); 4-hour soak with 8 panes + history queries: RSS slope
-  near zero after warmup.
+  baseline (no leak); 4-hour soak with 8 panes + history queries: RSS slope near
+  zero after warmup.
 - History workload: 1M lines / 100k commands; DB reaches `max_db_bytes` and
-  prunes; search p95 < 250 ms at 500k rows; WAL bounded; startup recovery time
-  bounded; memory under B5/B7/B10.
+  prunes; search p95 < 250 ms at 500k rows with index-plan check; WAL bounded;
+  startup recovery bounded; memory under B5/B7/B10.
 - Low-memory simulation: run under a 512 MiB cgroup (or macOS watchdog) with a
-  demanding 32-pane workload; pressure ladder triggers, app survives or exits
-  cleanly by policy; calling shell unaffected in `--memory-max` mode.
-- Build-memory note in CI docs: release tests use the `release` profile; if
-  running the LTO `ship` profile in a container, give it ≥ 14 GiB/cgroup budget
-  (an 8 GiB cap SIGKILLed rustc before tests — chat log lesson).
+  demanding 32-pane workload; pressure ladder triggers, app survives or follows
+  explicit policy; calling shell unaffected in `--memory-max` mode.
+- Build-memory note in CI docs: release tests use the `release` profile; LTO
+  `ship` builds need ≥ 14 GiB or serialized builds (an 8 GiB cap SIGKILLed rustc
+  before tests in chat logs).
 
-**Baselines**
-- Record baseline RSS at: startup idle (1 pane), 8 panes idle, 8 panes after
-  flood, 4h soak, history search. Fail CI if > 10 % over baseline without an
-  explicit budget change (baseline stored in `docs/testing-and-benchmarks.md`
-  once measured; planned).
+**Baseline / CI policy (not flaky on shared runners)**
+- CI pull-request gates run unit/integration/light tests and doc/license checks.
+- RSS/soak gates run on a **pinned runner class or self-hosted runner** with
+  recorded hardware/OS/build profile; use commit-based baselines with a wider
+  band (e.g., max(+25 %, +8 MiB) over rolling baseline) plus absolute ceilings
+  from B1/B2/B11 rather than ±10 % on GitHub-hosted shared runners.
+- Scheduled/nightly full soak and low-memory runs; baseline JSON stored with
+  commit/workload metadata; a deliberate seeded regression control verifies the
+  gate fails.
 
 ---
 
 ## 7. Chat-log evidence applied
 
-Checked chat-derived lessons in `/home/m/workspaces/programming-chat-memory-20261106/lessons/`
-(these are reviewed extractions with provenance; not all were independently
-re-measured here):
+The reviewed chat-derived lessons that drive these requirements are summarized
+in the repository at [memory-lessons-from-chat-logs.md](memory-lessons-from-chat-logs.md)
+(snapshot 2026-12-26). Key mappings:
 
 | Lesson (topic) | Lesson in one line | Requirement adopted here |
 | --- | --- | --- |
 | `q-tui-rss` | TUI crash with peak RSS 15 MB vs 8 MB baseline | Baseline RSS gates and per-feature regression checks (MEM-10, §6.2) |
-| `q-tui-memory` | TUI peak memory is mostly thread stacks/debug overhead, not data; measure ReleaseFast separately | Measure release build; budget thread stacks (MEM-4, B1) |
+| `q-tui-memory` | TUI peak memory is mostly thread stacks/debug overhead; measure ReleaseFast separately | Measure release build; budget thread stacks (MEM-4, B1/B9) |
 | `q-rss-heap` | Heap peak and RSS are different metrics | Report both distinctly (MEM-10, §6.1) |
-| `q-bound-desktop-session-cache-by-estimated-bytes` | Preloaded sessions retained multiple large copies; bound non-active session caches by estimated bytes with admission limit + LRU | Advisory cache byte budgets and oversized-entry admission (MEM-7, B8) |
-| `q-isolate-workspace-memory-indexing-in-helper-subprocess` | glibc arenas retained GiBs in UI process; move indexing/backfill to helper subprocess; check budget before cloning | Index/backfill isolation and pre-clone budget check (MEM-7, MEM-8) |
+| `q-bound-desktop-session-cache-by-estimated-bytes` | Preloaded sessions retained large copies; bound caches by estimated bytes with admission limit + LRU | Advisory cache byte budgets and admission rule (MEM-7, B8) |
+| `q-isolate-workspace-memory-indexing-in-helper-subprocess` | glibc arenas retained GiBs; move indexing/backfill to helper subprocess; check budget before cloning | Index/backfill isolation and pre-clone budget check (MEM-7, MEM-8) |
 | `q-use-a-freeing-heap-allocator-for-runtime-state` | Process-lifetime arena prevented runtime frees | No arena for mutable runtime state; freeing heap + retained counters (MEM-6, MEM-10) |
 | `q-account-for-retained-caches-in-lifecycle-memory-traces` | Lifecycle traces missed layout/scene/image/font caches | Explicit cache buckets, prune-on-node removal (MEM-10, MEM-11) |
 | `q-bound-live-registries-with-admission-instead-of-eviction` | Evicting live registry entries loses active ownership | Separate advisory caches from live ownership; admission control (MEM-7) |
-| `q-budget-thread-stack-reservations-in-parallel-worker-pools` | Thread stacks (~17 MiB each reported) dominate memory as workers scale | Budget stacks, small requested stacks/shared poller (MEM-4, B9) |
+| `q-budget-thread-stack-reservations-in-parallel-worker-pools` | Thread stacks dominate memory as workers scale | Enumerate/budget all threads/stacks, shared poller consideration (B9, MEM-4) |
 | `q-checkpoint-sqlite-wal-and-disable-mmap-for-low-rss` | 873 MB idle RSS from mmap + unchecked 424 MB WAL | `mmap_size=0`, startup `wal_checkpoint(TRUNCATE)` (MEM-8, B7) |
 | `q-chunk-bulk-updates-to-keep-sqlite-wal-bounded` | One big UPDATE wrote huge WAL under hard cap | Chunk retention deletes/updates, checkpoint between chunks (MEM-8) |
 | `q-release-sqlite-memory-after-periodic-checkpoint` | Bounded cache still high from WAL/statement caches | Release SQLite memory after periodic checkpoints (MEM-8) |
 | `q-db-page-cache` | WAL/heap bounds miss DB page-cache growth | `cache_size` bound + cgroup-aware budgets (B7, §5) |
 | `q-use-cgroup-v2-for-summed-process-tree-memory-budgets` | Per-process rlimits don't bound process trees; use cgroup v2 with MemoryHigh/Max, SwapMax=0, OOMPolicy=kill | Launcher `--memory-max` design (5.3) |
-| `q-isolate-systemd-launcher-memory-limit-from-parent` | Limiting launcher cgroup killed calling terminal too | Keep caller shell outside the dedicated unit; test both interactive/redirected I/O (5.3) |
+| `q-isolate-systemd-launcher-memory-limit-from-parent` | Limiting launcher cgroup killed calling terminal too | Keep caller shell outside the dedicated unit; test both I/O modes (5.3) |
 | `q-preserve-macos-memory-enforcement-when-address-space-limits-fail` | RLIMIT_AS unsupported on macOS; sampled physical watchdog is fallback, not address-space cap | macOS watchdog wording/behaviour (5.1, 5.3) |
 | `q-bind-memory-guard-thresholds-to-available-ram-instead-of-swap` | Guard watched swap after policy moved to RAM | Pressure signals use MemAvailable/RAM, not swap (5.1) |
 | `q-diagnose-browser-startup-oom-as-virtual-reservation` | Startup crash was RLIMIT_AS/virtual reservation, not RSS need | Distinguish virtual/address-space limits in reports (§6.1) |
@@ -266,9 +309,8 @@ re-measured here):
 | `q-distinguish-per-process-rss-peaks-from-tree-memory` | Child peak ≠ simultaneous tree peak | Tree accounting documented for tests/memory report |
 | `q-separate-mapped-rss-anonymous-memory-and-pread-latency` | Total RSS vs anonymous vs I/O latency | Report separately; don't infer anonymous from RSS |
 | `q-cut-render-and-label-allocations-in-terminal-process-monitor` | Per-frame clones/allocations in terminal TUI | Render borrowing/reuse rule MEM-5 |
-| `q-account-for-retained-caches-in-lifecycle-memory-traces` | Cache entries drift from real retained memory | Cache bucket tests MEM-10/11 |
-| `q-bound-parser-fuzz-cases-against-downstream-oom` | Unbounded parser fuzz input OOM'd downstream | Parser/API input bounds MEM-1 + bounded fuzz cases (§6.2) |
-| `q-diagnose-pre-test-sigkill-during-release-lto-as-container-oom` | 8 GiB container SIGKILLed rustc during release LTO | Build-memory documentation and CI guidance (§6.2) |
+| `q-bound-parser-fuzz-cases-against-downstream-oom` | Unbounded parser fuzz input OOM'd downstream | Per-class input bounds MEM-1 + bounded fuzz cases (§6.2) |
+| `q-diagnose-pre-test-sigkill-during-release-lto-as-container-oom` | 8 GiB container SIGKILLed rustc during release LTO | Build-memory documentation and CI guidance (MEM-12, §6.2) |
 | `q-diagnose-macos-terminal-hangs-under-swap-pressure` | Hang correlated with swap/WindowServer pressure; keep disk space for swap | Disk/WAL headroom check before indexing; pressure diagnostics (§5, §6.1) |
 | `q-cache-procfs-status-handles-between-rss-polls` | Reopening `/proc` per poll added overhead | Low-frequency cached pressure pollers (§5.1) |
 | `q-attribute-massif-memory-to-app-code-vs-debug-runtime` | Debug runtime overhead mixed with app allocations | Release-build measurement and Massif attribution guidance (§6) |
@@ -282,11 +324,11 @@ re-measured here):
 | Situation | Behaviour |
 | --- | --- |
 | Output flood (e.g., `yes`, `cat /dev/urandom`) | Bounded queue + backpressure; drain cap per frame; UI input stays responsive; scrollback capped; history queue drops oldest output with a counter |
-| Many panes/layout beyond budget | Admission error at `max_panes` or thread/pane budget; no panic |
+| Many panes/layout beyond budget | Admission error at `max_panes` or B11 reserve; no panic; no killing existing panes |
 | Memory allocation failure in parser/app | No unbounded preallocation from untrusted sizes; checked/bounded parsing; if allocator refuses, show fatal error and attempt clean shutdown (no corrupt DB, flush within budget) |
 | SQLite write error/disk full | Stop indexing, warn once, terminal continues; queued entries dropped with counter |
 | Low-memory pressure on macOS/Linux | Pressure ladder (§5.2); banner/status; recover when pressure clears |
-| Hard-cap cgroup hit | Clean handling per policy; calling shell unaffected |
+| Hard-cap cgroup hit | Non-destructive degrade by default; explicit opt-in close/exit; calling shell unaffected |
 | Pane close | Frees grid, scrollback, reader thread/channel, history stream; memory returns to baseline (tested) |
 | Corrupt crash state | Rename corrupt DB, start fresh; no memory blow-up from recovery loop |
 
@@ -294,17 +336,17 @@ re-measured here):
 
 ## 9. Open questions
 
-1. **Baseline RSS target**: measure first release build on macOS/Linux with egui
-   (B1); keep ≤ 80 MiB goal or adjust with evidence.
-2. **Per-pane thread model**: keep one reader thread per pane with 256–512 KiB
-   stack for the first multi-pane slice, or move immediately to a shared poller?
-   Proposal: per-pane threads with small requested stacks first; measure at 32
-   panes; switch to poller if stacks dominate (lesson).
+1. **Baseline RSS target**: measure first release build on macOS/Linux (B1);
+   keep ≤ 80 MiB goal or adjust with evidence.
+2. **Per-pane thread model**: per-pane reader threads with 256–512 KiB stacks for
+   the first multi-pane slice vs immediate shared poller; measure at 32 panes
+   and switch if stacks dominate (lesson).
 3. **Scrollback spill to disk**: v1 drops oldest in memory after persisting to
-   history DB; should scrollback be fully retrievable from disk on scroll-up
-   (nice UX) or only via history search? Proposal: v1 search/DB; paged scrollback
-   in v1.1.
+   history DB (when output capture enabled) — should scrollback be fully
+   retrievable from disk on scroll-up? Proposal: v1 search/DB; paged scrollback
+   v1.1.
 4. **Pressure thresholds**: `max(512 MiB, 10 % RAM)` and 256 MiB soft total are
    starting values; confirm after baseline measurements.
-5. **`oom_action` default**: `close-oldest-pane` (keeps terminal usable) vs
-   `exit`. Proposal: `close-oldest-pane` with notification; `exit` opt-in.
+5. **`oom_action` default**: now non-destructive `"degrade"`; opt-in
+   `"close-oldest-pane"`/`"exit"` for hard-cap configurations. Confirm.
+6. **Output capture default**: now off (`store_output=false`); confirm opt-in UX.

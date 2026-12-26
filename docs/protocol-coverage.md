@@ -24,8 +24,8 @@ discarded without side effects, **todo** = not handled yet.
 
 | Sequence | Name | Status |
 | --- | --- | --- |
-| `ESC [` | RIS — reset terminal | yes |
-| `ESC ]` | OSC introducer — text skipped until BEL or `ESC \` | ignored |
+| `ESC [` | CSI introducer — enter CSI parameter state | yes |
+| `ESC ]` | OSC introducer — payload currently skipped until BEL or `ESC \` | ignored (bounded OSC dispatch is required before OSC 0/2/8/52/133) |
 | `ESC 7` / `ESC 8` | DECSC / DECRC — cursor + pen | yes |
 | `ESC c` | RIS — full reset | yes |
 

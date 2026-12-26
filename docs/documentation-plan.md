@@ -45,6 +45,8 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 | [docs/spec-history-index.md](spec-history-index.md) | maintainers, implementers | pane + global history, ordering, retention, storage | Draft | refine budgets after memory measurements |
 | [docs/spec-layouts-and-profiles.md](spec-layouts-and-profiles.md) | maintainers, users | saved multi-pane layouts + single-pane tab sets, starting locations | Draft | freeze schema v1 with implementation |
 | [docs/spec-memory-budget.md](spec-memory-budget.md) | maintainers, implementers | memory budgets, pressure behaviour, chat-log lessons applied | Draft | set measured baselines in CI |
+| [docs/memory-lessons-from-chat-logs.md](memory-lessons-from-chat-logs.md) | maintainers, implementers | durable summary of chat-derived memory lessons | Reference snapshot | review when a new memory lesson applies |
+| [docs/task-list-2026-12-26-r2.md](task-list-2026-12-26-r2.md) | maintainers, implementers | revised implementation task list after review | Current plan | keep in sync with specs; evidence on completion |
 | `LICENSE`, `LICENSES/0BSD.txt`, `THIRD_PARTY_NOTICES.md`, `deny.toml`, `REUSE.toml` | everyone | license/compliance | Current | regenerate notices and SBOM per release |
 
 ---
@@ -63,6 +65,8 @@ docs/
   spec-history-index.md         new — per-pane/global history and ordering
   spec-layouts-and-profiles.md  new — saved layouts/tabsets/profiles/start locations
   spec-memory-budget.md         new — budgets, pressure, SQLite/index limits
+  memory-lessons-from-chat-logs.md  new — durable chat-log memory rules
+  task-list-2026-12-26-r2.md    revised task list (supersedes earlier list)
   spec-session-server.md        planned — persistent sessions, socket protocol
   spec-agent-surface.md         planned — OSC 9/99/777 notifications, metadata, JSON API
   cli-reference.md              planned — every flag, exit code, env var
@@ -99,7 +103,7 @@ docs/
 | P1 | security-privacy.md | threats, data at rest, socket perms, redaction | before history persistence |
 | P1 | accessibility.md | key paths, keyboard-only, screen reader checks | before beta |
 | P1 | release-and-packaging.md | step-by-step OS matrix, signing, SBOM | before release |
-| P2 | decisons ADRs | one ADR per cross-cutting choice | as decisions are made |
+| P2 | decisions/ ADRs | one ADR per cross-cutting choice | as decisions are made |
 | P2 | user-guide/* | screenshots/keys/examples checked against release binary | at beta |
 | P2 | spec-session-server.md, spec-agent-surface.md | protocol, auth, failure modes | when roadmap picks them up |
 
@@ -161,9 +165,10 @@ Each spec in `docs/spec-*.md` must contain, in order:
 **Review gates**
 - Every PR touching an area above links the doc diff or states explicitly why no
   doc change is needed.
-- At each milestone, run a doc link/consistency pass (manual until a
-  `scripts/check-docs.sh` exists): `rg` for stale status, verify requirement IDs
-  in tests, verify README commands against the built binary.
+- `scripts/check-docs.sh` provides the relative Markdown link check (run it
+  locally now; wiring it into `.github/workflows/ci.yml` needs a workflow-scoped
+  credential). At each milestone also review status lines, verify requirement IDs
+  in tests, and verify README/CLI commands against the built binary.
 
 ---
 
@@ -188,7 +193,8 @@ it comes from; architecture roadmap points to the new specs.
    static site? Default for now: Markdown only, no generated site.
 2. **Changelog**: add `CHANGELOG.md` at first tagged release; until then release
    notes live in GitHub releases.
-3. **Doc CI**: add a lightweight `scripts/check-docs.sh` (link check + `--help`
-   comparison) once the CLI stabilises.
+3. **Doc CI**: relative-link check (`scripts/check-docs.sh`) is implemented;
+   wire it into the CI test job when workflow edits are permitted, then extend
+   it to compare `--help` against `cli-reference.md` once the CLI stabilises.
 4. **Screenshots**: add only after the native shells stabilise; store under
    `docs/assets/` and list in `REUSE.toml`.

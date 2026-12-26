@@ -55,8 +55,13 @@ selects the schema for tabs.
 
 ### 3.1 File location and syntax
 
-- Default path: `$XDG_CONFIG_HOME/terminal/layouts.toml`
-  (fallback `~/.config/terminal/layouts.toml`; override `--layouts-file PATH`).
+- Default path (per-OS; deliberate with XDG overrides):
+  - Linux: `$XDG_CONFIG_HOME/terminal/layouts.toml` else
+    `~/.config/terminal/layouts.toml`.
+  - macOS: `~/Library/Application Support/terminal/layouts.toml` (if
+    `XDG_CONFIG_HOME` is explicitly set,
+    `$XDG_CONFIG_HOME/terminal/layouts.toml`).
+  - Override with `--layouts-file PATH`.
 - Recommended mode `0600` (starting locations can reveal filesystem paths);
   directory `0700`.
 - Top-level keys: `version` (integer, currently `1`), `[[layout]]` entries.
@@ -71,7 +76,7 @@ selects the schema for tabs.
 | `window` | table | no | Optional window geometry: `width`, `height` (logical pixels, clamped to display). |
 | `tabs` | array of tables | yes (≥1) | Tabs in order; first is active on launch unless `active_tab` present. |
 | `active_tab` | integer (0-based) | no | Initially focused tab (default `0`). |
-| `active_pane` | string (pane path) | no | Initially focused pane; default first leaf. |
+| `active_pane` | string (pane path) | no | Initially focused pane; default first leaf. Syntax: dot-separated child segments from the tab `root` node using `first`/`second`, e.g. `"root.first.second"` (must resolve to a leaf; validated before launch). |
 
 **Pane spec** (used in `tabset` tabs and in `multipane` leaf nodes):
 
@@ -81,9 +86,9 @@ selects the schema for tabs.
 | `title` | string | no | Initial tab/pane title if no OSC title overrides. |
 | `profile` | string | no | Named profile; default `"default"`. |
 | `start_location` | string | no | Optional working directory/target (see §4). |
-| `command` | array of strings | no | Argv to run instead of the profile shell; omitted/empty = interactive shell. |
-| `env` | table string→string | no | Extra environment variables; values may expand `$VAR`/`~`? Only leading `~` and literal strings; no shell expansion (security). |
-| `hold` | bool | no | Keep pane open after `command` exits showing exit status (default `true`). |
+| `command` | array of strings | no | Argv executed directly (no shell) in the resolved starting location with the profile environment/PATH inherited; omitted/empty = interactive shell. `argv[0]` resolves via the profile PATH; a missing program shows the failed-pane state. |
+| `env` | table string→string | no | Extra environment variables; values are literal strings (no shell expansion; leading `~` is not expanded here). |
+| `hold` | bool | no | If `true` (default), keep the pane open after `command` exits showing the exit status/restart banner; if `false`, close the pane after exit (following pane-close/tab-close rules). |
 
 **Split node** (multipane only):
 
@@ -232,19 +237,20 @@ Requirements:
 
 - **LAY-1** Expansion is literal (`~`/`$HOME` only); never invoke a shell to
   resolve paths.
-- **LAY-2** Missing/unreadable directory at launch: show a non-fatal warning in
-  that pane (or a startup dialog); spawn the shell in the fallback location
-  (resolved inherit/`$HOME`) and record the fallback in pane metadata. Never
-  fail the whole layout when `--strict-start-locations` is not set.
+- **LAY-2** Missing/unreadable directory at launch: show a non-fatal in-pane
+  warning banner; spawn the shell in the fallback location (resolved
+  inherit/`$HOME`) and record the fallback in pane metadata. Never fail the
+  whole layout when `--strict-start-locations` is not set.
 - **LAY-3** With `--strict-start-locations`, any missing/remote-unsupported
-  starting location aborts before spawning any pane (no partial launch).
+  starting location aborts before spawning any pane (no partial launch); a GUI
+  launch shows one blocking error before opening the window.
 - **LAY-4** Remote starting locations (`ssh://user@host[:port]/path`) are
-  reserved for a future version; v1 rejects them with a clear validation error
-  (or treats as a local path? — **reject** to avoid ambiguity).
-- **LAY-5** Saving a layout with `--with-start-locations` records each live
-  pane’s current cwd as a concrete path; `--no-start-locations` (default if
-  neither flag is given? see below) omits `start_location`. **Default: omit**
-  (privacy/safety); `--with-start-locations` opts in.
+  reserved for a future version; v1 **rejects** them with a clear validation
+  error to avoid ambiguity.
+- **LAY-5** Saving a layout with `--with-start-locations` (or the in-app
+  “Include starting locations” option) records each live pane’s current cwd as a
+  concrete path; `--no-start-locations` or omission omits `start_location`.
+  **Default: omit** (privacy/safety); including locations is always opt-in.
 
 ---
 
@@ -253,16 +259,60 @@ Requirements:
 - A profile is a named bundle of launch/appearance defaults referenced by
   `profile = "name"`; built-in profile `"default"` always exists and cannot be
   deleted.
-- Reserved profile fields for v1 (final config reference to be written):
-  `shell`, `args`, `env`, `start_location`, `font_family`, `font_size`, `theme`,
-  `scrollback_lines`, `confirm_close`, `restart_on_exit`.
 - Profile start location is used only if the pane spec has none (resolution
   order in §4); an explicit per-pane `start_location` wins.
 - Unknown profile name in a layout is a validation error listing available
   profiles; a profile without `shell` falls back to `$SHELL` then `/bin/sh`.
 - Profiles and layouts are independent files (`terminal.toml` for profiles,
-  `layouts.toml` for layouts) to keep edits simple; see planned
-  `config-reference.md`.
+  `layouts.toml` for layouts) to keep edits simple. Paths are per-OS:
+  - Linux: `$XDG_CONFIG_HOME/terminal/terminal.toml` else
+    `~/.config/terminal/terminal.toml`.
+  - macOS: `~/Library/Application Support/terminal/terminal.toml` (if
+    `XDG_CONFIG_HOME` is explicitly set,
+    `$XDG_CONFIG_HOME/terminal/terminal.toml`).
+  - Override in config/CLI as documented in the config reference; mode `0600`.
+
+### 5.1 `terminal.toml` schema v1 (normative for profiles)
+
+```toml
+version = 1
+
+[profiles.default]
+shell = "$SHELL"            # fallback /bin/sh when unset
+args = []
+env = {}
+# start_location = "~"      # optional; omitted = inherit resolution §4
+font_family = ""            # empty = platform default monospace
+font_size = 14.0
+theme = "dark"
+scrollback_lines = 5000
+scrollback_max_bytes = 2097152
+confirm_close = true
+restart_on_exit = false
+
+[profiles.dev]
+shell = "/bin/zsh"
+start_location = "~/src"
+font_size = 15.0
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `shell` | string | `$SHELL` else `/bin/sh` | Shell executable for interactive panes |
+| `args` | array of strings | `[]` | Extra shell arguments |
+| `env` | table string→string | `{}` | Literal environment additions (no shell expansion; merged into inherited env; profile values override inherited env) |
+| `start_location` | string | omitted (inherit) | Fallback location per §4 |
+| `font_family` | string | `""` (platform monospace) | Reserved UI font choice |
+| `font_size` | float > 0 | `14.0` | Font size in points |
+| `theme` | string | `"dark"` | Named UI/terminal theme |
+| `scrollback_lines` | integer ≥ 0 | `5000` | Per-pane scrollback line ceiling (subject to B3 byte cap) |
+| `scrollback_max_bytes` | integer ≥ 0 | `2097152` | Per-pane scrollback byte cap |
+| `confirm_close` | bool | `true` | Confirm closing panes/tabs with running children |
+| `restart_on_exit` | bool | `false` | Auto-respawn shell when it exits |
+
+Unknown fields in a profile/section are strict errors with TOML path; missing
+`profiles` section yields only built-in `default`; unknown `version` error rules
+follow LAY-11.
 
 ---
 
@@ -276,36 +326,52 @@ terminal --multipane NAME        # launch, requiring kind = "multipane"
 terminal --list-layouts          # table: id, kind, tabs, panes, description
 terminal --show-layout NAME      # print normalized TOML for one layout
 terminal --delete-layout NAME    # remove one layout (atomic, prompt unless --yes)
-terminal --save-layout NAME      # save current window arrangement
-        --kind multipane|tabset  # override/require kind (default: infer; split tree=>multipane)
-        --with-start-locations   # record each pane's current cwd
-        --no-start-locations     # omit start_location (default)
-        --force                  # overwrite existing NAME
+terminal --save-layout NAME --from-layout SRC
+        # copy/normalize an existing layout id or path under NAME (headless)
+        [--with-start-locations | --no-start-locations]
+        [--save-commands]        # preserve commands from SRC (default: commands kept as SRC has them)
+        [--force]                # overwrite existing NAME
 terminal --export-layout NAME PATH
 terminal --import-layout PATH [--rename NEW_ID]
 terminal --layouts-file PATH     # alternate layouts.toml location
 ```
 
+**Live-window save is an in-app action, not a separate CLI process** (a
+separate `terminal` invocation cannot inspect a running window until a control
+socket/session server exists, which is out of scope v1). In-app menu/palette
+action **“Save Layout…”** (suggested `Cmd/Ctrl+Alt+S`, configurable) captures
+the current window’s tab/pane arrangement, offers “Include starting locations”
+(default off) and “Include commands” (default off), refuses tabset when any tab
+has splits, and writes `layouts.toml` atomically. A future socket API may expose
+the same operation to the CLI; until then CLI save only copies/normalizes a
+layout file/id.
+
 - **LAY-6** `--layout NAME` also accepts a path to a standalone layout TOML file
   if `NAME` contains `/` or ends in `.toml`; validation is identical.
-- **LAY-7** On save:
-  - Capture: tab order, split tree and ratios (runtime-clamped values
-    normalized), active tab/pane, per-pane profile, pane titles (from user title
-    if set, else live title), and optionally `start_location` (per
-    `--with-start-locations`).
-  - Do **not** save running `command`s by default (`--save-commands` opt-in);
-    commands from an already-loaded layout are preserved unless overridden.
-  - Refuse `--kind tabset` if any tab has splits (message suggests multipane).
+- **LAY-7** On save (in-app live capture or CLI copy/normalize):
+  - In-app capture: tab order, split tree and ratios (runtime-clamped values
+    normalized), active tab/pane, per-pane profile, pane titles (user title if
+    set, else live title), and optionally `start_location` (opt-in).
+  - **Command provenance:** each pane records `layout_command: Option<Vec<String>>`
+    populated only from a loaded layout spec. Saving from the live window
+    preserves `layout_command` values from an originating layout and **never**
+    captures the commands currently typed into shells; “Include commands”/
+    `--save-commands` is an explicit opt-in that may also save layout commands.
+  - CLI `--save-layout NAME --from-layout SRC` copies/normalizes an existing
+    layout spec (no live window); `--with-start-locations`/`--no-start-locations`
+    controls whether `SRC`'s start locations are kept or stripped.
+  - Refuse `kind = "tabset"` when any tab has splits (message suggests
+    multipane); in-app save lets the user choose multipane instead.
   - Atomic write: write temp file in same directory, fsync, rename; preserve
     other layouts with a TOML edit round-trip or serialize whole file.
 - **LAY-8** Delete/save require `--force`/`--yes` only when overwriting/removing
   an existing layout or when invoked non-interactively; never modify layouts
-  while a layout is loading.
+  while a layout is loading; in-app save prompts before overwrite.
 - **LAY-9** Listing and showing work without opening a window (headless, exit 0);
   errors exit non-zero with a single clear message (exit codes documented in
   planned `cli-reference.md`).
-- **LAY-10** CLI flags that conflict (e.g., `--layout` plus `--save-layout`) are
-  rejected before any side effects.
+- **LAY-10** CLI flags that conflict (e.g., `--layout` plus `--save-layout`, or
+  `--save-layout` without `--from-layout`) are rejected before any side effects.
 
 ---
 
@@ -328,7 +394,8 @@ terminal --layouts-file PATH     # alternate layouts.toml location
     failures still isolate to the pane.
   - If the window itself cannot open, exit non-zero with diagnostics.
 - **LAY-14** Loaded layouts are read once into memory; editing the file while
-  running does not mutate open windows (reload via palette/command or restart).
+  running does not mutate open windows (reload via in-app palette/command or
+  restart; no external CLI reload without a future socket API).
 - **LAY-15** Version/revision: `layouts.toml` has `version`; `--save-layout`
   preserves `version = 1`; future fields are additive; unknown-field strictness
   applies within the version.
@@ -359,9 +426,10 @@ terminal --layouts-file PATH     # alternate layouts.toml location
   only when spawning; do not retain serialized full text per pane. Loading a
   layout with many tabs spawns panes subject to the per-pane budgets and global
   pane limits in [spec-memory-budget.md](spec-memory-budget.md).
-- Add a configurable `layout.max_panes` guard (default 64) and warn/truncate or
-  refuse with error to prevent accidental memory blow-up from a pathological
-  layout.
+- Add a configurable `layout.max_panes` guard (default 64); pane admission must
+  also satisfy the `B11`/`B12` conjunctive memory-budget check in
+  [spec-memory-budget.md](spec-memory-budget.md) and refuse with a clear error
+  rather than truncating/warning or launching a partial window.
 
 ---
 
@@ -385,12 +453,23 @@ terminal --layouts-file PATH     # alternate layouts.toml location
 
 **Integration**
 - Launch multipane example: 4 panes with expected split geometry and sizes;
-  `stty size` confirms PTY sizes; commands run in right panes.
+  `stty size` confirms PTY sizes; commands run in right panes (direct argv, no
+  shell; resolved cwd/profile env; missing program shows failed pane; `hold`
+  true/false behavior verified).
 - Launch both tabset examples: N tabs, each one pane; with-start-locations tabs
   start in the expected dirs; without-start-locations tabs inherit.
+- `active_pane` path validation (`root.first.second` resolves leaf; invalid
+  path/index errors before launch).
+- In-app “Save Layout…” with/without starting locations: captures current tree,
+  preserves layout-origin commands, does not capture live shell commands unless
+  opted in; tabset-with-splits refusal; CLI `--save-layout --from-layout` copies
+  and strips/keeps start locations as selected.
 - `--list-layouts`/`--show-layout` headless; `--delete-layout` removes entry
-  atomically; overwrite protection.
-- Pathological layout (`max_panes` exceeded) fails cleanly without spawning.
+  atomically; overwrite protection; conflicting flags rejected.
+- Pathological layout (`max_panes` exceeded or B11 budget insufficient) fails
+  cleanly without spawning.
+- `terminal.toml` profile parsing/defaults/override tests incl. invalid keys,
+  unknown profile error list, per-OS default path resolution.
 
 **Memory**
 - Load a 64-pane layout under the memory budget; RSS within limits; closing the
@@ -403,14 +482,17 @@ terminal --layouts-file PATH     # alternate layouts.toml location
 1. **Layout storage**: single `layouts.toml` (proposed) vs one file per layout
    in `layouts/`; single file is simpler for `--list`/export; per-file eases
    sharing. Proposal: single file v1, export/import for sharing.
-2. **Default for save starting locations**: proposal says omit by default
-   (`--with-start-locations` opt-in). Confirm whether interactive save should
-   prompt “Include starting locations?”.
-3. **Commands in saved layouts**: preserve existing layout commands but don't
-   capture live commands unless `--save-commands` (safety). Confirm.
+2. **Default for save starting locations**: omit by default and opt-in in the
+   in-app dialog (resolved; confirm wording of the dialog).
+3. **Commands in saved layouts**: provenance-based preservation resolved
+   (`layout_command` from loaded layout only; live commands never captured
+   without explicit opt-in). Confirm after UX review.
 4. **Window geometry restore**: optional `window.width/height`; should x/y also
    restore? Proposed: size only, position OS-managed unless `--exact-position`.
 5. **Relative starting locations**: resolve relative to invoking cwd (proposed)
    or to the layout file directory? Proposal: invoking cwd, documented.
-6. **Profile file location**: `terminal.toml` separate from `layouts.toml`
-   (proposed) vs shared config; final config reference will lock this.
+6. **Profile file location**: resolved to separate `terminal.toml` and
+   `layouts.toml` with per-OS paths; config reference will document merged
+   loading/precedence details.
+7. **Future live CLI save**: requires a control socket/session server; v1 keeps
+   live save in-app only (tracked in session-server spec backlog).
