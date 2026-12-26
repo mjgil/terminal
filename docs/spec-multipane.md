@@ -112,6 +112,12 @@ Requirements:
     closes it; spans follow wrapped lines and are cleared on screen clear,
     reset and alternate-screen switch. Unknown params are ignored with a
     counter.
+  - **Implementation status (task 6):** the bounded intern table, per-row
+    spans, wrap inheritance, clear/reset/alternate-screen clearing, unknown
+    param counter and OSC 0/2/133/52 dispatch are implemented in
+    `crates/terminal-core/src/osc.rs` (`HyperlinkTable`, `PromptMark`,
+    `ClipboardEvent`); click/security policy (open on modified click) is an
+    app-layer task.
   - **OSC 8 click/security policy:** links are never auto-opened. Hovering
     underlines the span and shows the destination in the status line; opening
     requires an explicit modified click (`Cmd+click` on macOS, `Ctrl+click` on

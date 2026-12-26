@@ -25,7 +25,7 @@ discarded without side effects, **todo** = not handled yet.
 | Sequence | Name | Status |
 | --- | --- | --- |
 | `ESC [` | CSI introducer — enter CSI parameter state | yes |
-| `ESC ]` | OSC introducer — bounded payload buffered until BEL or `ESC \` | partial (MEM-1 caps enforced; per-class dispatch to app in task 6) |
+| `ESC ]` | OSC introducer — bounded payload buffered until BEL or `ESC \`, dispatched per class | yes (MEM-1 caps + dispatch) |
 | `ESC 7` / `ESC 8` | DECSC / DECRC — cursor + pen | yes |
 | `ESC c` | RIS — full reset | yes |
 
@@ -101,6 +101,23 @@ Accepted OSC payloads are exposed through `Terminal::take_osc()` as a bounded
 `OscPayload { selector, body, terminated_by_st }` (single-slot inbox; replaced
 payloads increment `osc_superseded()`). OSC 52 read queries are never answered
 by the parser.
+
+## OSC dispatch (task 6 / MP-10)
+
+`crates/terminal-core/src/osc.rs` dispatches each accepted payload:
+
+| OSC | Handling | API |
+| --- | --- | --- |
+| `0;title` / `2;title` | Control chars stripped, trimmed, bounded by the 8 KiB small-OSC cap | `title()` |
+| `8;params;uri` | Interned in `HyperlinkTable`: `id u32`, URI ≤ 2 KiB, params ≤ 256 B (only `id` kept; unknown params counted), max 4096 entries or 1 MiB (oldest unreferenced evicted, drops counted); identical URI+params reuse the entry; per-row spans `(start_col,end_col,hyperlink_id)` follow wrapped lines and wide cells; cleared on screen clear (`CSI 2J`), reset (`ESC c`) and alternate-screen switch; empty URI closes the link | `hyperlinks()`, `take_hyperlink_event()`/`take_hyperlink_events()` |
+| `133;A|B|C|D[;exit[;duration_ms]]` | Shell-integration marks parsed | `last_prompt_mark()`, `take_prompt_mark()` |
+| `52;sel;base64` | Write surfaced as `ClipboardEvent::Write` (payload bounded by `clipboard_max_bytes`) | `take_clipboard_event()` |
+| `52;sel;?` | Read query denied by default (`osc_refused` counter); surfaced as `ClipboardEvent::ReadQuery` only when `allow_clipboard_read` is set | `take_clipboard_event()` |
+| other | Ignored, `discarded().osc_unknown` incremented | — |
+
+Over-cap OSC payloads are discarded before dispatch (`osc_over_cap` /
+`osc_refused` counters) and never touch title, hyperlink table, marks or
+clipboard state.
 
 ## Alternate screen, scroll regions and modes (task 4)
 

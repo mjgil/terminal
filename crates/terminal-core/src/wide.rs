@@ -117,6 +117,7 @@ impl Terminal {
             self.cells[index] = style;
             let cont = self.pen_cell(CONTINUATION);
             self.cells[index + 1] = cont;
+            self.record_hyperlink_cell(self.cursor_row, self.cursor_col, 2);
             if self.cursor_col + 2 >= self.cols {
                 self.cursor_col = self.cols - 1;
                 self.pending_wrap = true;
@@ -128,6 +129,7 @@ impl Terminal {
         let index = self.cursor_row * self.cols + self.cursor_col;
         self.clear_cell_at(self.cursor_row, self.cursor_col);
         self.cells[index] = self.pen_cell(ch);
+        self.record_hyperlink_cell(self.cursor_row, self.cursor_col, 1);
         if self.cursor_col + 1 >= self.cols {
             self.cursor_col = self.cols - 1;
             self.pending_wrap = true;

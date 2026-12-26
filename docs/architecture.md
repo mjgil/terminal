@@ -73,6 +73,13 @@ apps/terminal              egui/eframe binary
      OSC 52 write 1 MiB default) with discard counters; history-entry
      truncation helpers (`truncate_command`, `truncate_output_line`) never
      truncate the displayed grid;
+   - accepted OSC payloads are dispatched per class in `osc.rs`: OSC 0/2
+     sanitized title (`title()`), OSC 8 bounded hyperlink intern table with
+     per-row `(start_col,end_col,hyperlink_id)` spans (`HyperlinkTable`,
+     `take_hyperlink_event*`), OSC 133 shell-integration marks
+     (`last_prompt_mark`/`take_prompt_mark`), OSC 52 clipboard write/read
+     marker (`take_clipboard_event`); unknown/over-cap OSC ignored with
+     counters;
    - the full sequence matrix lives in [protocol-coverage.md](protocol-coverage.md).
 3. **Screen** — `Terminal` stores a `rows * cols` grid of
    `Cell { ch, fg, bg, attrs }` (see `crates/terminal-core/src/cell.rs`) plus

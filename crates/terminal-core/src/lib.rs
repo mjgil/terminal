@@ -20,6 +20,7 @@ mod conformance;
 use conformance::ScreenState;
 mod input;
 mod modes;
+mod osc;
 mod wide;
 mod width;
 pub use bounds::{
@@ -31,6 +32,11 @@ pub use cell::{Attrs, Cell, Color};
 pub use conformance::ArrowKey;
 pub use input::{encode_mouse, frame_paste, mouse_reporting_enabled, MouseEvent, MouseEventKind};
 pub use modes::{Modes, MouseEncoding, MouseMode};
+pub use osc::{
+    parse_prompt_mark, sanitize_text, ClipboardEvent, Hyperlink, HyperlinkEvent, HyperlinkSpan,
+    HyperlinkTable, PromptMark, HYPERLINK_MAX_ENTRIES, HYPERLINK_MAX_TOTAL_BYTES,
+    HYPERLINK_PARAMS_MAX_BYTES, HYPERLINK_URI_MAX_BYTES,
+};
 pub use width::{char_width, is_combining, is_wide, CONTINUATION, MAX_COMBINING_PER_CELL};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +73,12 @@ pub struct Terminal {
     pub(crate) main_screen: Option<Box<ScreenState>>,
     pub(crate) replies: Vec<u8>,
     pub(crate) combining: Vec<(usize, char)>,
+    pub(crate) title: Option<String>,
+    pub(crate) hyperlinks: HyperlinkTable,
+    pub(crate) hyperlink_event: Option<HyperlinkEvent>,
+    pub(crate) hyperlink_events: Vec<HyperlinkEvent>,
+    pub(crate) prompt_mark: Option<PromptMark>,
+    pub(crate) clipboard_event: Option<ClipboardEvent>,
     osc: Vec<u8>,
     osc_overflow: bool,
     osc_overflow_selector: Option<u32>,
@@ -103,6 +115,16 @@ impl Terminal {
             main_screen: None,
             replies: Vec::new(),
             combining: Vec::new(),
+            title: None,
+            hyperlinks: {
+                let mut table = HyperlinkTable::default();
+                table.ensure_rows(rows);
+                table
+            },
+            hyperlink_event: None,
+            hyperlink_events: Vec::new(),
+            prompt_mark: None,
+            clipboard_event: None,
             osc: Vec::new(),
             osc_overflow: false,
             osc_overflow_selector: None,
@@ -256,6 +278,7 @@ impl Terminal {
         self.cursor_col = self.cursor_col.min(cols - 1);
         self.pending_wrap = false;
         self.combining.clear();
+        self.hyperlinks.clamp_cols(rows, cols);
     }
 
     fn reset_pen(&mut self) {
@@ -451,6 +474,7 @@ impl Terminal {
         self.discarded.osc_accepted += 1;
         let mut payload = OscPayload::parse(&raw);
         payload.terminated_by_st = terminated_by_st;
+        self.dispatch_osc(&payload);
         self.last_osc = Some(payload);
     }
 
@@ -703,14 +727,11 @@ impl Terminal {
                 self.clear_range(0, row_start);
             }
             2 | 3 => {
-                let total = self.rows * self.cols;
                 for cell in &mut self.cells {
                     *cell = Cell::default();
                 }
                 self.combining.clear();
-                if total == 0 {
-                    self.combining.clear();
-                }
+                self.clear_hyperlink_spans();
             }
             _ => {}
         }

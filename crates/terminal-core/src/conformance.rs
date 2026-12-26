@@ -202,6 +202,7 @@ impl Terminal {
         if self.modes.alt_screen {
             return;
         }
+        self.clear_hyperlink_spans();
         self.main_screen = Some(Box::new(ScreenState {
             cells: std::mem::replace(
                 &mut self.cells,
@@ -227,6 +228,7 @@ impl Terminal {
         if !self.modes.alt_screen {
             return;
         }
+        self.clear_hyperlink_spans();
         self.modes.alt_screen = false;
         if let Some(state) = self.main_screen.take() {
             self.cells = state.cells;
