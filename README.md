@@ -69,7 +69,9 @@ cargo test --release --workspace
 
 ## How it works
 
-See [docs/architecture.md](docs/architecture.md).
+See [docs/architecture.md](docs/architecture.md) and the [documentation index](docs/README.md)
+(including plans for multi-pane, history indexing, saved layouts and the memory
+budget).
 
 ## License
 

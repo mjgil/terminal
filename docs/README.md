@@ -1,0 +1,30 @@
+# Documentation index
+
+`terminal` is a 0BSD cross-platform terminal emulator for macOS and Linux.
+
+## Core documents
+
+- [README](../README.md) — project overview, install, usage, environment.
+- [CONTRIBUTING](../CONTRIBUTING.md) — DCO sign-off, SPDX headers, checks, license rules.
+- [Architecture](architecture.md) — current core/UI split, PTY/render pipeline, license policy, roadmap.
+- [Protocol coverage](protocol-coverage.md) — VT/ESC/CSI/SGR matrix and what is still ignored or planned.
+- [Documentation plan](documentation-plan.md) — the full documentation map, standards, ownership and rollout.
+
+## Specifications (current slices)
+
+- [Multi-pane model](spec-multipane.md) — iTerm/Terminator-style tabs, splits, focus, resize and lifecycle.
+- [History index](spec-history-index.md) — per-pane and global history, ordering (current session panes first, then most recent overall), retention.
+- [Layouts and profiles](spec-layouts-and-profiles.md) — saved multi-pane layouts and single-pane tabbed configurations, with/without starting locations.
+- [Memory budget](spec-memory-budget.md) — bounded memory, low-memory survival, eviction, SQLite/index limits, chat-log lessons applied.
+
+## Planned documents
+
+See [documentation-plan.md](documentation-plan.md#planned-documents) for the backlog:
+CLI reference, config reference, session server, agent surface, testing/benchmarks,
+security/privacy, accessibility, release/packaging, ADRs and users' guide.
+
+## License and compliance
+
+- [LICENSE](../LICENSE) and `LICENSES/0BSD.txt` — 0BSD for all original code.
+- [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md) — dependency licenses.
+- `deny.toml` — cargo-deny allow-list; `REUSE.toml` — REUSE metadata.

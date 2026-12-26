@@ -66,6 +66,10 @@ Builds are release-only (`cargo test --release --workspace`).
 - `docs/protocol-coverage.md` — the sequence coverage matrix; update it with
   every parser change.
 - `docs/architecture.md` — pipeline, license policy, roadmap.
+- `docs/README.md` — documentation index; `docs/documentation-plan.md` lists the
+  doc map and update triggers. Feature specs (`spec-multipane.md`,
+  `spec-history-index.md`, `spec-layouts-and-profiles.md`,
+  `spec-memory-budget.md`) carry requirement IDs referenced by tests.
 
 ## Commit messages
 
