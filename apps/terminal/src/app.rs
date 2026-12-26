@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Malcom Gilbert
+//
+// SPDX-License-Identifier: 0BSD
 //! egui front-end: renders the terminal-core grid and forwards keyboard input
 //! to the shell's PTY.
 
@@ -5,7 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use eframe::egui;
-use terminal_core::Terminal;
+use terminal_core::{Color, Terminal};
 
 use crate::session::Session;
 
@@ -90,14 +93,53 @@ impl TerminalApp {
         self.sync_grid_size(rect);
         let painter = ui.painter_at(rect);
         let font = egui::FontId::monospace(FONT_SIZE);
-        let color = egui::Color32::from_gray(220);
 
-        for (row, line) in self.terminal.screen_lines().iter().enumerate() {
-            let pos = egui::pos2(
-                rect.left() + PADDING,
-                rect.top() + PADDING + row as f32 * LINE_HEIGHT,
-            );
-            painter.text(pos, egui::Align2::LEFT_TOP, line, font.clone(), color);
+        for row in 0..self.terminal.rows() {
+            for col in 0..self.terminal.cols() {
+                let Some(cell) = self.terminal.cell(row, col) else {
+                    continue;
+                };
+                let at = egui::pos2(
+                    rect.left() + PADDING + col as f32 * CHAR_WIDTH,
+                    rect.top() + PADDING + row as f32 * LINE_HEIGHT,
+                );
+                let glyph_rect = egui::Rect::from_min_size(at, egui::vec2(CHAR_WIDTH, LINE_HEIGHT));
+
+                let attrs = cell.attrs;
+                let fg = resolve_color(cell.fg, DEFAULT_FG, attrs.bold);
+                let bg = resolve_color(cell.bg, DEFAULT_BG, false);
+
+                // Reverse video swaps foreground and background.
+                let (fg, bg) = if attrs.reverse { (bg, fg) } else { (fg, bg) };
+                if bg != DEFAULT_BG || attrs.reverse {
+                    painter.rect_filled(glyph_rect, 0.0, bg);
+                }
+                if cell.ch == ' ' || attrs.hidden {
+                    continue;
+                }
+                painter.text(at, egui::Align2::LEFT_TOP, cell.ch, font.clone(), fg);
+
+                if attrs.underline {
+                    let y = glyph_rect.bottom() - 1.0;
+                    painter.line_segment(
+                        [
+                            egui::pos2(glyph_rect.left(), y),
+                            egui::pos2(glyph_rect.right(), y),
+                        ],
+                        egui::Stroke::new(1.0, fg),
+                    );
+                }
+                if attrs.strike {
+                    let y = glyph_rect.center().y;
+                    painter.line_segment(
+                        [
+                            egui::pos2(glyph_rect.left(), y),
+                            egui::pos2(glyph_rect.right(), y),
+                        ],
+                        egui::Stroke::new(1.0, fg),
+                    );
+                }
+            }
         }
 
         let (row, col) = self.terminal.cursor();
@@ -125,6 +167,62 @@ impl TerminalApp {
         }
         self.terminal.resize(rows, cols);
         self.session.resize(rows as u16, cols as u16);
+    }
+}
+
+const DEFAULT_FG: egui::Color32 = egui::Color32::from_rgb(220, 220, 220);
+const DEFAULT_BG: egui::Color32 = egui::Color32::from_rgb(18, 20, 24);
+
+/// xterm's 16 ANSI colours, the 6x6x6 colour cube (16-231) and the 24-step
+/// grayscale ramp (232-255).
+fn ansi_color(index: u8) -> egui::Color32 {
+    const ANIS: [(u8, u8, u8); 16] = [
+        (0, 0, 0),
+        (205, 0, 0),
+        (0, 205, 0),
+        (205, 205, 0),
+        (0, 0, 238),
+        (205, 0, 205),
+        (0, 205, 205),
+        (229, 229, 229),
+        (127, 127, 127),
+        (255, 0, 0),
+        (0, 255, 0),
+        (255, 255, 0),
+        (92, 92, 255),
+        (255, 0, 255),
+        (0, 255, 255),
+        (255, 255, 255),
+    ];
+    match index {
+        0..=15 => {
+            let (r, g, b) = ANIS[index as usize];
+            egui::Color32::from_rgb(r, g, b)
+        }
+        16..=231 => {
+            let i = index - 16;
+            let steps = [0u8, 95, 135, 175, 215, 255];
+            let r = steps[(i / 36) as usize];
+            let g = steps[((i / 6) % 6) as usize];
+            let b = steps[(i % 6) as usize];
+            egui::Color32::from_rgb(r, g, b)
+        }
+        232..=255 => {
+            let level = 8 + (index - 232) * 10;
+            egui::Color32::from_gray(level)
+        }
+    }
+}
+
+fn resolve_color(color: Color, default: egui::Color32, bold: bool) -> egui::Color32 {
+    match color {
+        Color::Default => default,
+        Color::Indexed(index) => {
+            // Bold brightens the 8 base colours, like most terminals.
+            let index = if bold && index < 8 { index + 8 } else { index };
+            ansi_color(index)
+        }
+        Color::Rgb(r, g, b) => egui::Color32::from_rgb(r, g, b),
     }
 }
 

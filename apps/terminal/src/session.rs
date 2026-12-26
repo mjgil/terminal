@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Malcom Gilbert
+//
+// SPDX-License-Identifier: 0BSD
 //! PTY session management: spawn the user's shell and pump bytes between it
 //! and the UI thread.
 

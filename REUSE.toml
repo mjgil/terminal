@@ -1,0 +1,20 @@
+version = 1
+
+[[annotations]]
+path = [
+    ".gitignore",
+    "Cargo.lock",
+    "Cargo.toml",
+    "CONTRIBUTING.md",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md",
+    "deny.toml",
+    "docs/*.md",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+    ".github/workflows/*.yml",
+    "apps/terminal/assets/*",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Malcom Gilbert"
+SPDX-License-Identifier = "0BSD"

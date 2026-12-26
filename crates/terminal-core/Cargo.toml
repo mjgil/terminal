@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Malcom Gilbert
+#
+# SPDX-License-Identifier: 0BSD
+
 [package]
 name = "terminal-core"
 edition.workspace = true

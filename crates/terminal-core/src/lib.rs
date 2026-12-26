@@ -1,22 +1,59 @@
+// SPDX-FileCopyrightText: 2026 Malcom Gilbert
+//
+// SPDX-License-Identifier: 0BSD
 //! `terminal-core` is a small, dependency-free terminal emulator core.
 //!
 //! It owns the VT parser, screen grid, cursor, scrollback-less viewport and
 //! text formatter. It has no UI, no PTY and no external dependencies so it can
 //! be reused by the desktop app, tests, or headless automation.
 //!
-//! Scope of this first slice: printable Unicode text (single-cell width),
-//! CR/LF/BS/TAB, escape sequences (`CSI H/f/A/B/C/D/G/d/J/K/m/s/u`), OSC
-//! skipping, and vertical scrolling. Wide characters, attributes, alternate
-//! screens, and the full conformance matrix are tracked in `docs/architecture.md`.
+//! Scope of this slice: printable Unicode text (single-cell width),
+//! CR/LF/BS/TAB, SGR attributes and 16/256/24-bit colours, cursor movement
+//! (`CSI H/f/A/B/C/D/E/F/G/d/a/e/s/u`), erase (`CSI J/K/X`), insert/delete
+//! (`CSI @/P/L/M`), scroll (`CSI S/T`), OSC skipping, and vertical scrolling.
+//! Wide characters, alternate screens, scroll regions and the full conformance
+//! matrix are tracked in `docs/protocol-coverage.md` and `docs/architecture.md`.
 
+/// A terminal colour: the default foreground/background, an ANSI palette index
+/// (0-15 standard/bright, 16-231 6x6x6 cube, 232-255 grayscale), or RGB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Color {
+    #[default]
+    Default,
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+/// SGR text attributes carried by every cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Attrs {
+    pub bold: bool,
+    pub dim: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub blink: bool,
+    pub reverse: bool,
+    pub hidden: bool,
+    pub strike: bool,
+}
+
+/// One screen cell: a character plus the pen it was written with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Cell {
-    ch: char,
+pub struct Cell {
+    pub ch: char,
+    pub fg: Color,
+    pub bg: Color,
+    pub attrs: Attrs,
 }
 
 impl Default for Cell {
     fn default() -> Self {
-        Self { ch: ' ' }
+        Self {
+            ch: ' ',
+            fg: Color::Default,
+            bg: Color::Default,
+            attrs: Attrs::default(),
+        }
     }
 }
 
@@ -39,6 +76,10 @@ pub struct Terminal {
     cursor_col: usize,
     pending_wrap: bool,
     saved_cursor: (usize, usize),
+    saved_pen: (Color, Color, Attrs),
+    pen_fg: Color,
+    pen_bg: Color,
+    pen_attrs: Attrs,
     state: ParseState,
     csi: String,
     utf8: Vec<u8>,
@@ -57,6 +98,10 @@ impl Terminal {
             cursor_col: 0,
             pending_wrap: false,
             saved_cursor: (0, 0),
+            saved_pen: (Color::Default, Color::Default, Attrs::default()),
+            pen_fg: Color::Default,
+            pen_bg: Color::Default,
+            pen_attrs: Attrs::default(),
             state: ParseState::Ground,
             csi: String::new(),
             utf8: Vec::new(),
@@ -74,6 +119,30 @@ impl Terminal {
     /// Cursor position as `(row, col)`, zero-based.
     pub fn cursor(&self) -> (usize, usize) {
         (self.cursor_row, self.cursor_col)
+    }
+
+    /// The cell at `(row, col)`, or `None` when the coordinates are off-screen.
+    pub fn cell(&self, row: usize, col: usize) -> Option<Cell> {
+        if row < self.rows && col < self.cols {
+            Some(self.cells[row * self.cols + col])
+        } else {
+            None
+        }
+    }
+
+    /// The current pen foreground colour.
+    pub fn pen_fg(&self) -> Color {
+        self.pen_fg
+    }
+
+    /// The current pen background colour.
+    pub fn pen_bg(&self) -> Color {
+        self.pen_bg
+    }
+
+    /// The current pen attributes.
+    pub fn pen_attrs(&self) -> Attrs {
+        self.pen_attrs
     }
 
     /// Feed UTF-8 text into the parser.
@@ -150,6 +219,12 @@ impl Terminal {
         self.pending_wrap = false;
     }
 
+    fn reset_pen(&mut self) {
+        self.pen_fg = Color::Default;
+        self.pen_bg = Color::Default;
+        self.pen_attrs = Attrs::default();
+    }
+
     fn ground_byte(&mut self, byte: u8) {
         if byte >= 0x80 {
             self.push_utf8(byte);
@@ -189,11 +264,13 @@ impl Terminal {
             b']' => self.state = ParseState::Osc,
             b'7' => {
                 self.saved_cursor = (self.cursor_row, self.cursor_col);
+                self.saved_pen = (self.pen_fg, self.pen_bg, self.pen_attrs);
                 self.state = ParseState::Ground;
             }
             b'8' => {
                 self.cursor_row = self.saved_cursor.0.min(self.rows - 1);
                 self.cursor_col = self.saved_cursor.1.min(self.cols - 1);
+                (self.pen_fg, self.pen_bg, self.pen_attrs) = self.saved_pen;
                 self.pending_wrap = false;
                 self.state = ParseState::Ground;
             }
@@ -248,7 +325,12 @@ impl Terminal {
             self.pending_wrap = false;
         }
         let index = self.cursor_row * self.cols + self.cursor_col;
-        self.cells[index] = Cell { ch };
+        self.cells[index] = Cell {
+            ch,
+            fg: self.pen_fg,
+            bg: self.pen_bg,
+            attrs: self.pen_attrs,
+        };
         if self.cursor_col + 1 >= self.cols {
             self.cursor_col = self.cols - 1;
             self.pending_wrap = true;
@@ -284,12 +366,30 @@ impl Terminal {
         }
     }
 
+    fn scroll_down(&mut self, count: usize) {
+        let count = count.min(self.rows);
+        if count == 0 {
+            return;
+        }
+        if count == self.rows {
+            for cell in &mut self.cells {
+                *cell = Cell::default();
+            }
+            return;
+        }
+        self.cells
+            .copy_within(..(self.rows - count) * self.cols, count * self.cols);
+        for cell in &mut self.cells[..count * self.cols] {
+            *cell = Cell::default();
+        }
+    }
+
     fn parse_params(&self) -> Vec<usize> {
         if self.csi.is_empty() {
             return Vec::new();
         }
         self.csi
-            .trim_start_matches('?')
+            .trim_start_matches(['?', '>', '!'])
             .split(';')
             .map(|part| part.parse::<usize>().unwrap_or(0))
             .collect()
@@ -320,23 +420,13 @@ impl Terminal {
                 self.cursor_row = row.min(self.rows - 1);
                 self.pending_wrap = false;
             }
-            'C' => {
+            'C' | 'a' => {
                 let col = self.cursor_col + Self::param(params, 0, 1);
                 self.cursor_col = col.min(self.cols - 1);
                 self.pending_wrap = false;
             }
             'D' => {
                 self.cursor_col = self.cursor_col.saturating_sub(Self::param(params, 0, 1));
-                self.pending_wrap = false;
-            }
-            'G' => {
-                let col = Self::param(params, 0, 1) - 1;
-                self.cursor_col = col.min(self.cols - 1);
-                self.pending_wrap = false;
-            }
-            'd' => {
-                let row = Self::param(params, 0, 1) - 1;
-                self.cursor_row = row.min(self.rows - 1);
                 self.pending_wrap = false;
             }
             'E' => {
@@ -350,17 +440,111 @@ impl Terminal {
                 self.cursor_col = 0;
                 self.pending_wrap = false;
             }
+            'G' | '`' => {
+                let col = Self::param(params, 0, 1) - 1;
+                self.cursor_col = col.min(self.cols - 1);
+                self.pending_wrap = false;
+            }
+            'd' => {
+                let row = Self::param(params, 0, 1) - 1;
+                self.cursor_row = row.min(self.rows - 1);
+                self.pending_wrap = false;
+            }
+            'e' => {
+                let row = self.cursor_row + Self::param(params, 0, 1);
+                self.cursor_row = row.min(self.rows - 1);
+                self.pending_wrap = false;
+            }
             'J' => self.erase_display(params.first().copied().unwrap_or(0)),
             'K' => self.erase_line(params.first().copied().unwrap_or(0)),
-            's' => self.saved_cursor = (self.cursor_row, self.cursor_col),
+            'X' => self.erase_chars(Self::param(params, 0, 1)),
+            '@' => self.insert_chars(Self::param(params, 0, 1)),
+            'P' => self.delete_chars(Self::param(params, 0, 1)),
+            'L' => self.insert_lines(Self::param(params, 0, 1)),
+            'M' => self.delete_lines(Self::param(params, 0, 1)),
+            'S' => self.scroll_up(Self::param(params, 0, 1)),
+            'T' => self.scroll_down(Self::param(params, 0, 1)),
+            'm' => self.handle_sgr(params),
+            's' => {
+                self.saved_cursor = (self.cursor_row, self.cursor_col);
+                self.saved_pen = (self.pen_fg, self.pen_bg, self.pen_attrs);
+            }
             'u' => {
                 self.cursor_row = self.saved_cursor.0.min(self.rows - 1);
                 self.cursor_col = self.saved_cursor.1.min(self.cols - 1);
                 self.pending_wrap = false;
             }
-            // SGR (m), modes (h/l), scroll regions (r) and others are accepted
-            // and ignored until attributes/modes land in the next slice.
+            // DSR ('n'), modes ('h'/'l'), scroll regions ('r') and others are
+            // accepted and ignored until they land in a later slice.
             _ => {}
+        }
+    }
+
+    fn handle_sgr(&mut self, params: &[usize]) {
+        if params.is_empty() {
+            self.reset_pen();
+            return;
+        }
+        let mut index = 0;
+        while index < params.len() {
+            let code = params[index];
+            match code {
+                0 => self.reset_pen(),
+                1 => self.pen_attrs.bold = true,
+                2 => self.pen_attrs.dim = true,
+                3 => self.pen_attrs.italic = true,
+                4 => self.pen_attrs.underline = true,
+                5 | 6 => self.pen_attrs.blink = true,
+                7 => self.pen_attrs.reverse = true,
+                8 => self.pen_attrs.hidden = true,
+                9 => self.pen_attrs.strike = true,
+                22 => {
+                    self.pen_attrs.bold = false;
+                    self.pen_attrs.dim = false;
+                }
+                23 => self.pen_attrs.italic = false,
+                24 => self.pen_attrs.underline = false,
+                25 => self.pen_attrs.blink = false,
+                27 => self.pen_attrs.reverse = false,
+                28 => self.pen_attrs.hidden = false,
+                29 => self.pen_attrs.strike = false,
+                30..=37 => self.pen_fg = Color::Indexed((code - 30) as u8),
+                39 => self.pen_fg = Color::Default,
+                40..=47 => self.pen_bg = Color::Indexed((code - 40) as u8),
+                49 => self.pen_bg = Color::Default,
+                90..=97 => self.pen_fg = Color::Indexed((code - 90 + 8) as u8),
+                100..=107 => self.pen_bg = Color::Indexed((code - 100 + 8) as u8),
+                38 | 48 => {
+                    if let Some((color, used)) = Self::extended_color(&params[index..]) {
+                        if code == 38 {
+                            self.pen_fg = color;
+                        } else {
+                            self.pen_bg = color;
+                        }
+                        index += used;
+                    }
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+    }
+
+    /// Parse `5;n` (256-colour) or `2;r;g;b` (24-bit) after a 38/48 code.
+    /// Returns the colour and how many extra parameters were consumed.
+    fn extended_color(rest: &[usize]) -> Option<(Color, usize)> {
+        match rest.get(1)? {
+            5 => {
+                let index = (*rest.get(2)?).min(255) as u8;
+                Some((Color::Indexed(index), 2))
+            }
+            2 => {
+                let r = (*rest.get(2)?).min(255) as u8;
+                let g = (*rest.get(3)?).min(255) as u8;
+                let b = (*rest.get(4)?).min(255) as u8;
+                Some((Color::Rgb(r, g, b), 4))
+            }
+            _ => None,
         }
     }
 
@@ -404,6 +588,67 @@ impl Terminal {
             _ => {}
         }
     }
+
+    fn erase_chars(&mut self, count: usize) {
+        let row_start = self.cursor_row * self.cols;
+        let from = row_start + self.cursor_col;
+        let to = row_start + (self.cursor_col + count).min(self.cols);
+        for cell in &mut self.cells[from..to] {
+            *cell = Cell::default();
+        }
+    }
+
+    fn insert_chars(&mut self, count: usize) {
+        let count = count.min(self.cols - self.cursor_col);
+        let row_start = self.cursor_row * self.cols;
+        let col = self.cursor_col;
+        for index in (col + count..self.cols).rev() {
+            self.cells[row_start + index] = self.cells[row_start + index - count];
+        }
+        for index in col..col + count {
+            self.cells[row_start + index] = Cell::default();
+        }
+        self.pending_wrap = false;
+    }
+
+    fn delete_chars(&mut self, count: usize) {
+        let count = count.min(self.cols - self.cursor_col);
+        let row_start = self.cursor_row * self.cols;
+        let col = self.cursor_col;
+        for index in col..self.cols - count {
+            self.cells[row_start + index] = self.cells[row_start + index + count];
+        }
+        for index in self.cols - count..self.cols {
+            self.cells[row_start + index] = Cell::default();
+        }
+        self.pending_wrap = false;
+    }
+
+    fn insert_lines(&mut self, count: usize) {
+        let count = count.min(self.rows - self.cursor_row);
+        let row_start = self.cursor_row * self.cols;
+        for index in (row_start + count * self.cols..self.rows * self.cols).rev() {
+            self.cells[index] = self.cells[index - count * self.cols];
+        }
+        for cell in &mut self.cells[row_start..row_start + count * self.cols] {
+            *cell = Cell::default();
+        }
+        self.cursor_col = 0;
+        self.pending_wrap = false;
+    }
+
+    fn delete_lines(&mut self, count: usize) {
+        let count = count.min(self.rows - self.cursor_row);
+        let row_start = self.cursor_row * self.cols;
+        let tail = self.rows * self.cols;
+        self.cells
+            .copy_within(row_start + count * self.cols..tail, row_start);
+        for cell in &mut self.cells[tail - count * self.cols..] {
+            *cell = Cell::default();
+        }
+        self.cursor_col = 0;
+        self.pending_wrap = false;
+    }
 }
 
 #[cfg(test)]
@@ -425,5 +670,32 @@ mod tests {
         assert_eq!(terminal.screen_text(), "abc\nfgh");
         assert_eq!(terminal.rows(), 2);
         assert_eq!(terminal.cols(), 3);
+    }
+
+    #[test]
+    fn sgr_sets_and_resets_pen() {
+        let mut terminal = Terminal::new(2, 10);
+        terminal.feed("\x1b[1;3;31;44mX");
+        let cell = terminal.cell(0, 0).unwrap();
+        assert_eq!(cell.ch, 'X');
+        assert!(cell.attrs.bold);
+        assert!(cell.attrs.italic);
+        assert_eq!(cell.fg, Color::Indexed(1));
+        assert_eq!(cell.bg, Color::Indexed(4));
+        terminal.feed("\x1b[0mY");
+        let cell = terminal.cell(0, 1).unwrap();
+        assert_eq!(cell.fg, Color::Default);
+        assert_eq!(cell.bg, Color::Default);
+        assert_eq!(cell.attrs, Attrs::default());
+    }
+
+    #[test]
+    fn sgr_extended_colours() {
+        let mut terminal = Terminal::new(2, 10);
+        terminal.feed("\x1b[38;5;196ma\x1b[48;2;1;2;3mb");
+        assert_eq!(terminal.cell(0, 0).unwrap().fg, Color::Indexed(196));
+        assert_eq!(terminal.cell(0, 0).unwrap().ch, 'a');
+        assert_eq!(terminal.cell(0, 1).unwrap().bg, Color::Rgb(1, 2, 3));
+        assert_eq!(terminal.cell(0, 1).unwrap().ch, 'b');
     }
 }

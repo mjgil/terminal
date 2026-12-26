@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Malcom Gilbert
+#
+# SPDX-License-Identifier: 0BSD
 # Install Terminal on Linux: binary + .desktop entry.
 set -euo pipefail
 

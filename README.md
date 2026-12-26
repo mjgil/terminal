@@ -23,11 +23,15 @@ front-end.
 ## Status
 
 This is the first scaffold for the 0BSD terminal project. The current slice
-covers printable UTF-8 text, CR/LF/BS/TAB, a small CSI set
-(`H/f/A/B/C/D/G/d/E/F/J/K/m/s/u`), OSC skipping, vertical scrolling, PTY shell
-spawning, window-resize plumbing (grid + PTY `TIOCSWINSZ`), and a minimal egui
-view. See [docs/architecture.md](docs/architecture.md)
-for the roadmap (attributes, wide characters, Kitty protocols, GPU renderer,
+covers printable UTF-8 text, CR/LF/BS/TAB, SGR attributes (bold, dim, italic,
+underline, blink, reverse, hidden, strike) and 16/256/24-bit colours, cursor
+movement (`H f A B C a D E F G d e`), erase (`J K X`), insert/delete
+(`@ P L M`), scroll (`S T`), OSC skipping, vertical scrolling, PTY shell
+spawning, window-resize plumbing (grid + PTY `TIOCSWINSZ`), and an egui cell
+view that paints colours and attributes. The full sequence matrix is in
+[docs/protocol-coverage.md](docs/protocol-coverage.md); see
+[docs/architecture.md](docs/architecture.md) for the roadmap (wide characters,
+alternate screen, Kitty protocols, GPU renderer,
 agent surface).
 
 ## Install
@@ -42,7 +46,8 @@ cargo test --release --workspace
 
 - macOS: `./scripts/install-apps.sh` builds and installs
   `/Applications/Terminal.app` (`com.mjgil.terminal`, ad-hoc or
-  `TERMINAL_CODESIGN_IDENTITY` signed).
+  `TERMINAL_CODESIGN_IDENTITY` signed) with `Terminal.icns` generated from
+  `apps/terminal/assets/terminal.png` (built by `scripts/make-icon.py`).
 - Linux: `./scripts/install-linux.sh` builds and installs
   `~/.local/bin/terminal` plus a `.desktop` entry.
 
@@ -70,6 +75,16 @@ See [docs/architecture.md](docs/architecture.md).
 
 0BSD — see [LICENSE](LICENSE).
 
+Every source file carries an SPDX header; `REUSE.toml` + `LICENSES/0BSD.txt`
+make the tree [REUSE](https://reuse.software)-compliant (`reuse lint`).
 Third-party components and their licenses are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). All dependencies must be
-permissive; see the policy in [docs/architecture.md](docs/architecture.md).
+permissive — `deny.toml` is the allow-list checked by
+`cargo deny check licenses bans sources`; see the policy in
+[docs/architecture.md](docs/architecture.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) (DCO sign-off, SPDX headers, no CLA,
+no GPL/AGPL/BUSL code). CI in `.github/workflows/ci.yml` runs the same
+checks as the contributing guide.

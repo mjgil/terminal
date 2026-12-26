@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Malcom Gilbert
+//
+// SPDX-License-Identifier: 0BSD
 //! terminal: a 0BSD cross-platform terminal emulator for macOS and Linux.
 
 mod app;

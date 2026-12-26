@@ -1,0 +1,45 @@
+# cargo-deny configuration for `terminal`.
+#
+# License policy (see docs/architecture.md):
+#   * Original code in this repository is 0BSD.
+#   * Shipped dependencies must be permissive; the allow-list below is the
+#     full set of licenses that may appear in `cargo tree --edges normal`.
+#   * GPL/AGPL/LGPL/MPL/BUSL/SSPL/unknown licenses are rejected: they are
+#     absent from the allow-list and cargo-deny denies anything not listed.
+
+[advisories]
+db-urls = ["https://github.com/RustSec/advisory-db"]
+unmaintained = "workspace"
+yanked = "warn"
+ignore = []
+
+[licenses]
+version = 2
+allow = [
+    "0BSD",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Zlib",
+    "BSL-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    "OFL-1.1",
+    "LicenseRef-UFL-1.0",
+]
+confidence-threshold = 0.8
+unused-allowed-license = "warn"
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

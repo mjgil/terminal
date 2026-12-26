@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Malcom Gilbert
+//
+// SPDX-License-Identifier: 0BSD
 //! Minimal CLI dispatch for the terminal binary.
 
 use terminal_core::Terminal;
