@@ -18,20 +18,27 @@ files = ["README.md", "CONTRIBUTING.md"] + sorted(glob.glob("docs/**/*.md", recu
 link = re.compile(r"\]\(([^)\s]+)\)")
 broken = []
 for name in files:
-    text = open(name, encoding="utf-8").read()
-    base = os.path.dirname(name)
-    for target in link.findall(text):
-        if target.startswith(("http://", "https://", "mailto:", "#")):
+    lines = open(name, encoding="utf-8").read().splitlines()
+    in_fence = False
+    for line_no, line in enumerate(lines, 1):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
             continue
-        path, _, anchor = target.partition("#")
-        if not path:
+        if in_fence:
             continue
-        resolved = os.path.normpath(os.path.join(base, path))
-        if not os.path.exists(resolved):
-            broken.append((name, target))
+        base = os.path.dirname(name)
+        for target in link.findall(line):
+            if target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            path, _, _anchor = target.partition("#")
+            if not path:
+                continue
+            resolved = os.path.normpath(os.path.join(base, path))
+            if not os.path.exists(resolved):
+                broken.append((f"{name}:{line_no}", target))
 if broken:
-    for name, target in broken:
-        print(f"{name}: broken link {target}", file=sys.stderr)
+    for where, target in broken:
+        print(f"{where}: broken link {target}", file=sys.stderr)
     sys.exit(1)
 print(f"check-docs: {len(files)} files, links OK")
 PY

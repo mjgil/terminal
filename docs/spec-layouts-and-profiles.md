@@ -236,7 +236,10 @@ Value forms:
 Requirements:
 
 - **LAY-1** Expansion is literal (`~`/`$HOME` only); never invoke a shell to
-  resolve paths.
+  resolve paths. The single special default is `shell`: when `shell` is
+  omitted or empty, runtime resolves `$SHELL` then `/bin/sh`; a literal
+  `$SHELL`/`$VAR` string in `shell`, `env`, `command`, or `start_location` is
+  not shell-expanded (omit `shell` to get the runtime default).
 - **LAY-2** Missing/unreadable directory at launch: show a non-fatal in-pane
   warning banner; spawn the shell in the fallback location (resolved
   inherit/`$HOME`) and record the fallback in pane metadata. Never fail the
@@ -278,7 +281,7 @@ Requirements:
 version = 1
 
 [profiles.default]
-shell = "$SHELL"            # fallback /bin/sh when unset
+shell = "/bin/zsh"          # omit/empty => runtime $SHELL then /bin/sh
 args = []
 env = {}
 # start_location = "~"      # optional; omitted = inherit resolution §4
@@ -298,7 +301,7 @@ font_size = 15.0
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `shell` | string | `$SHELL` else `/bin/sh` | Shell executable for interactive panes |
+| `shell` | string | omitted/empty → runtime `$SHELL` else `/bin/sh` | Shell executable for interactive panes; literal `$SHELL` is not expanded — omit the key to use the environment default |
 | `args` | array of strings | `[]` | Extra shell arguments |
 | `env` | table string→string | `{}` | Literal environment additions (no shell expansion; merged into inherited env; profile values override inherited env) |
 | `start_location` | string | omitted (inherit) | Fallback location per §4 |

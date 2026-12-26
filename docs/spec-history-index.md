@@ -192,12 +192,19 @@ the requirement.
   still precedes relevance so an older unrelated scope never outranks the
   current pane/session tier. Default remains scope-first; relevance applies
   within tier.
-- **HIST-10 Pagination:** use a stable cursor per tier over rows (dedup is
-  write-time, so rows are stable); cursor tuple `(ts_utc, id)` (plus `pane_id`
-  for grouped tier walking). Fetch `limit+1`; subsequent pages require
-  `(ts_utc < :cursor_ts OR (ts_utc = :cursor_ts AND id < :cursor_id))`.
-  New rows inserted above the cursor do not shift later pages. A row updated
-  by the 1000 ms dedup cooldown after a page was served may move; clients treat
+- **HIST-10 Pagination (explicit per-tier cursors):** dedup is write-time, so
+  rows are stable. Every tier fetches `limit+1` and uses a strict tuple cursor:
+  - Tier 0 (active pane): cursor `(cursor_ts, cursor_id)`; predicate
+    `(ts_utc < :cursor_ts OR (ts_utc = :cursor_ts AND id < :cursor_id))`.
+  - Tier 1 (pane-grouped current session): cursor
+    `(cursor_group_latest, cursor_pane, cursor_ts, cursor_id)`. After finishing
+    a pane group, skip groups where
+    `group_latest < :cursor_group_latest OR (group_latest = :cursor_group_latest AND pane_id <= :cursor_pane)`.
+    When continuing inside the same group, apply the Tier 0 entry cursor to that
+    group’s rows. This prevents repeating an earlier group on page 2.
+  - Tier 2 (other sessions): cursor `(cursor_ts, cursor_id)` as Tier 0.
+  New rows inserted above the cursor do not shift later pages. A row updated by
+  the 1000 ms dedup cooldown after a page was served may move; clients treat
   pages as an ordered snapshot and may revalidate on refresh.
 - **HIST-11 Global/recency views:** “All history” uses HIST-7 with current
   active pane/session; an explicit “Global recency” toggle shows pure
@@ -218,7 +225,7 @@ Example (active pane P2 in session S1; S2 is an older tab):
 
 | Mode | Filter/order |
 | --- | --- |
-| **This pane** | `pane_id = active`; newest first (`ts_utc DESC, seq DESC, id DESC`). |
+| **This pane** | `pane_id = active`; newest first (`ts_utc DESC, id DESC`). |
 | **Current session** | `session_id = current`; tier 0 active pane grouped first, then tier 1 other panes as contiguous groups ordered by latest matching entry, newest first inside each group. |
 | **All history** | all entries; tier 0 → tier 1 (grouped) → tier 2 flat recency. |
 | **Scope-flat** (`history.group_panes = false`) | all entries; `(rank ASC, ts_utc DESC, id DESC)` after filtering. |
@@ -334,47 +341,73 @@ END;
   a test asserts `history_fts` integrity (`INSERT INTO history_fts(history_fts)
   VALUES('integrity-check')`) after inserts/updates/deletes and migrations.
 - **HIST-14 Tiered, index-friendly queries:** do not use a bind-dependent
-  `CASE` rank over the whole table. Use separate index-backed tier queries
-  (FTS match and non-FTS variants prepared separately so the planner does not
-  see a nullable `:query` branch) combined with `UNION ALL`/per-tier LIMITs:
+  `CASE` rank or a window function over the whole matched set. Use separate
+  index-backed tier queries (FTS match and non-FTS variants prepared separately
+  so the planner never sees a nullable `:query` branch). Tier 1 is two bounded
+  phases: a group-header query, then per-group entry fetches. The service
+  merges tiers in order and stops at `limit`.
 
 ```sql
--- Tier 0: active pane (uses idx_entries_pane_ts)
+-- Tier 0: active pane (index idx_entries_pane_ts(pane_id, ts_utc DESC, id DESC))
 SELECT id, pane_id, session_id, kind, ts_utc, text, cwd, exit_code, dup_count
 FROM history_entries
 WHERE pane_id = :active_pane
-  AND (:cursor_ts IS NULL OR (ts_utc, id) < (:cursor_ts, :cursor_id))
-  [AND id IN (SELECT rowid FROM history_fts WHERE history_fts MATCH :query)]
+  AND (:cursor_ts IS NULL OR ts_utc < :cursor_ts
+       OR (ts_utc = :cursor_ts AND id < :cursor_id))
+  /* FTS variant: AND id IN (SELECT rowid FROM history_fts WHERE history_fts MATCH :query) */
 ORDER BY ts_utc DESC, id DESC
 LIMIT :limit;
 
--- Tier 1: current session, other panes, pane-grouped (groups by latest match)
-WITH matched AS (
-  SELECT id, pane_id, session_id, kind, ts_utc, text, cwd, exit_code, dup_count
-  FROM history_entries
-  WHERE session_id = :current_session AND pane_id <> :active_pane
-    [AND id IN (SELECT rowid FROM history_fts WHERE history_fts MATCH :query)]
-)
-SELECT *, MAX(ts_utc) OVER (PARTITION BY pane_id) AS group_latest
-FROM matched
-ORDER BY group_latest DESC, pane_id ASC, ts_utc DESC, id DESC
-LIMIT :limit;
+-- Tier 1a: current-session pane group headers (bounded by number of panes;
+-- index idx_entries_session_pane_ts(session_id, pane_id, ts_utc DESC, id DESC))
+SELECT pane_id, MAX(ts_utc) AS group_latest, COUNT(*) AS match_count
+FROM history_entries
+WHERE session_id = :current_session
+  AND pane_id <> :active_pane
+  /* FTS variant: AND id IN (SELECT rowid FROM history_fts WHERE history_fts MATCH :query) */
+GROUP BY pane_id
+HAVING :cursor_group_latest IS NULL
+    OR MAX(ts_utc) < :cursor_group_latest
+    OR (MAX(ts_utc) = :cursor_group_latest AND pane_id > :cursor_pane)
+ORDER BY MAX(ts_utc) DESC, pane_id ASC
+LIMIT :group_limit;
 
--- Tier 2: other sessions, most recent overall (uses idx_entries_ts)
+-- Tier 1b: entries for one group (uses idx_entries_pane_ts, bounded LIMIT)
+SELECT id, pane_id, session_id, kind, ts_utc, text, cwd, exit_code, dup_count
+FROM history_entries
+WHERE session_id = :current_session
+  AND pane_id = :pane_id
+  /* FTS variant: AND id IN (SELECT rowid FROM history_fts WHERE history_fts MATCH :query) */
+  AND (:cursor_ts IS NULL OR ts_utc < :cursor_ts
+       OR (ts_utc = :cursor_ts AND id < :cursor_id))
+ORDER BY ts_utc DESC, id DESC
+LIMIT :remaining;
+
+-- Tier 2: other sessions, most recent overall (ordered scan of idx_entries_ts
+-- with session_id filter; EXPLAIN must confirm no sort)
 SELECT id, pane_id, session_id, kind, ts_utc, text, cwd, exit_code, dup_count
 FROM history_entries
 WHERE session_id <> :current_session
-  [AND id IN (SELECT rowid FROM history_fts WHERE history_fts MATCH :query)]
+  /* FTS variant: AND id IN (SELECT rowid FROM history_fts WHERE history_fts MATCH :query) */
+  AND (:cursor_ts IS NULL OR ts_utc < :cursor_ts
+       OR (ts_utc = :cursor_ts AND id < :cursor_id))
 ORDER BY ts_utc DESC, id DESC
 LIMIT :limit;
 ```
 
-  For `history.group_panes = false`, tier 1 is instead a flat query on
+  For `history.group_panes = false`, tier 1 becomes a single flat query on
   `session_id = :current_session AND pane_id <> :active_pane` ordered by
-  `ts_utc DESC, id DESC`. The service fetches tiers in order and stops once
-  `limit` rows are accumulated; each tier must be verified with `EXPLAIN QUERY
-  PLAN` to use an index and stay within the 250 ms query budget benchmarked on
-  a 500k-row database.
+  `ts_utc DESC, id DESC` with the Tier-0 cursor. Indexes match the ordering
+  tuples: `idx_entries_pane_ts(pane_id, ts_utc DESC, id DESC)`,
+  `idx_entries_session_pane_ts(session_id, pane_id, ts_utc DESC, id DESC)`, and
+  `idx_entries_ts(ts_utc DESC, id DESC)`. Tier 2 uses an ordered index scan with
+  a `session_id` filter; if `EXPLAIN QUERY PLAN` does not show ordered scanning
+  without a temp sort, add a covering `session_id` column or adjust the index
+  and re-benchmark. Every tier query must be verified with `EXPLAIN QUERY PLAN`
+  (no full-table scan/sort over the matched set) and stay within the 250 ms
+  budget benchmarked at 500k rows. The group-header query is bounded by the
+  number of panes in the session (≤ `layout.max_panes`), and per-group entry
+  fetches are bounded by `remaining`.
 - **HIST-15 Startup/writes:** on startup run `PRAGMA wal_checkpoint(TRUNCATE)` if
   a WAL is left, verify/apply schema version migrations; never fail startup on a
   corrupt DB (rename to `history.sqlite3.corrupt-<ts>`, continue fresh, notify

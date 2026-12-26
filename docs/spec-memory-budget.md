@@ -172,11 +172,14 @@ the viewport only.
   `memory.high` / pressure files when inside a container/unit. Trigger pressure
   when available memory `< max(512 MiB, 10 % of RAM)` or cgroup usage reaches
   high threshold. Use available RAM, not swap, as the guard metric.
-- **macOS**: system memory-pressure signal (`dispatch_source` memory pressure
-  or `sysctl vm.memory_pressure`/host statistics when available); fallback
-  sampled free+inactive pages. Do not rely on `RLIMIT_AS` — macOS memory
-  enforcement may be unavailable via address-space limits; a sampled physical
-  RSS watchdog is the accepted fallback and must be labelled as such.
+- **macOS**: use a verified system memory-pressure source — preferably
+  `dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, ...)` or a
+  documented host-statistics API (`host_statistics64`/`vm_statistics64` plus
+  `kern.memorystatus_vm_pressure_level` only after confirming its availability
+  on the target macOS versions); do not assume an unverified `sysctl` key.
+  Fallback: sampled free+inactive pages. Do not rely on `RLIMIT_AS` — macOS
+  memory enforcement may be unavailable via address-space limits; a sampled
+  physical RSS watchdog is the accepted fallback and must be labelled as such.
 - Poll at low frequency (e.g., every 2 s; 100 ms only for an explicit hard-cap
   watchdog) and keep pollers allocation-free; cache procfs handles between polls
   rather than reopening per tick.

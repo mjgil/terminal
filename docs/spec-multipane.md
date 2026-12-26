@@ -103,6 +103,25 @@ Requirements:
   sanitized, bounded), OSC 8 hyperlinks, OSC 133 shell-integration marks and
   OSC 52 clipboard. Unknown or over-cap OSC payloads are ignored with counters;
   per-class caps follow MEM-1 in [spec-memory-budget.md](spec-memory-budget.md).
+  - **OSC 8 storage model:** each terminal interns hyperlinks in a bounded
+    table (`hyperlink_id u32`, URI ≤ 2 KiB, parsed params ≤ 256 B including
+    optional `id`, max 4096 entries or 1 MiB total; evict oldest unreferenced
+    entries at cap and count drops). Screen/scrollback lines store compact
+    spans `(start_col, end_col, hyperlink_id)` in a per-line side list — never
+    a full URI per cell. A link applies to cells until an OSC 8 with empty URI
+    closes it; spans follow wrapped lines and are cleared on screen clear,
+    reset and alternate-screen switch. Unknown params are ignored with a
+    counter.
+  - **OSC 8 click/security policy:** links are never auto-opened. Hovering
+    underlines the span and shows the destination in the status line; opening
+    requires an explicit modified click (`Cmd+click` on macOS, `Ctrl+click` on
+    Linux) or the pane context-menu “Open Link”. Only `http`, `https` and
+    `mailto` URLs are opened by default; other schemes (`file:`, `javascript:`,
+    `data:`, custom) are rejected with a visible message unless
+    `hyperlinks.allow_unknown_schemes = true` (default false). URLs containing
+    embedded credentials are opened only after an explicit confirmation; control
+    characters are stripped before storage/display/opening. The handler uses
+    the platform default opener without passing the URI through a shell.
 
 ---
 

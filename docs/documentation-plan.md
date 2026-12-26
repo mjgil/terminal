@@ -165,10 +165,11 @@ Each spec in `docs/spec-*.md` must contain, in order:
 **Review gates**
 - Every PR touching an area above links the doc diff or states explicitly why no
   doc change is needed.
-- `scripts/check-docs.sh` provides the relative Markdown link check (run it
-  locally now; wiring it into `.github/workflows/ci.yml` needs a workflow-scoped
-  credential). At each milestone also review status lines, verify requirement IDs
-  in tests, and verify README/CLI commands against the built binary.
+- `scripts/check-docs.sh` and the `apps/terminal/tests/docs_links.rs`
+  integration test provide the relative Markdown link check; the Rust test runs
+  in the existing `cargo test --release --workspace` CI job (no workflow-file
+  edit required). At each milestone also review status lines, verify requirement
+  IDs in tests, and verify README/CLI commands against the built binary.
 
 ---
 
@@ -193,8 +194,8 @@ it comes from; architecture roadmap points to the new specs.
    static site? Default for now: Markdown only, no generated site.
 2. **Changelog**: add `CHANGELOG.md` at first tagged release; until then release
    notes live in GitHub releases.
-3. **Doc CI**: relative-link check (`scripts/check-docs.sh`) is implemented;
-   wire it into the CI test job when workflow edits are permitted, then extend
-   it to compare `--help` against `cli-reference.md` once the CLI stabilises.
+3. **Doc CI**: relative-link check is implemented in `scripts/check-docs.sh`
+   and the `docs_links` test in the CI `cargo test` job; extend it to compare
+   `--help` against `cli-reference.md` once the CLI stabilises.
 4. **Screenshots**: add only after the native shells stabilise; store under
    `docs/assets/` and list in `REUSE.toml`.

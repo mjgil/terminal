@@ -54,7 +54,11 @@ cargo clippy --release --workspace --all-targets -- -D warnings
 cargo test --release --workspace
 cargo deny check licenses bans sources
 reuse lint
+bash scripts/check-docs.sh
 ```
+
+The `cargo test` job also runs the repository docs-link integration test
+(`apps/terminal/tests/docs_links.rs`).
 
 Builds are release-only (`cargo test --release --workspace`).
 
