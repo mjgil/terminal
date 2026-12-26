@@ -15,54 +15,18 @@
 //! matrix are tracked in `docs/protocol-coverage.md` and `docs/architecture.md`.
 
 mod bounds;
+mod cell;
+mod conformance;
+use conformance::ScreenState;
+mod modes;
 pub use bounds::{
     truncate_command, truncate_history_entry, truncate_output_line, DiscardCounters, OscPayload,
     ParserBounds, CSI_MAX_BYTES, HISTORY_COMMAND_MAX_BYTES, HISTORY_OUTPUT_LINE_MAX_BYTES,
     OSC52_CLIPBOARD_MAX_BYTES, OSC_SMALL_MAX_BYTES, OSC_UNKNOWN_MAX_BYTES, UTF8_MAX_BYTES,
 };
-
-/// A terminal colour: the default foreground/background, an ANSI palette index
-/// (0-15 standard/bright, 16-231 6x6x6 cube, 232-255 grayscale), or RGB.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Color {
-    #[default]
-    Default,
-    Indexed(u8),
-    Rgb(u8, u8, u8),
-}
-
-/// SGR text attributes carried by every cell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Attrs {
-    pub bold: bool,
-    pub dim: bool,
-    pub italic: bool,
-    pub underline: bool,
-    pub blink: bool,
-    pub reverse: bool,
-    pub hidden: bool,
-    pub strike: bool,
-}
-
-/// One screen cell: a character plus the pen it was written with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cell {
-    pub ch: char,
-    pub fg: Color,
-    pub bg: Color,
-    pub attrs: Attrs,
-}
-
-impl Default for Cell {
-    fn default() -> Self {
-        Self {
-            ch: ' ',
-            fg: Color::Default,
-            bg: Color::Default,
-            attrs: Attrs::default(),
-        }
-    }
-}
+pub use cell::{Attrs, Cell, Color};
+pub use conformance::ArrowKey;
+pub use modes::Modes;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ParseState {
@@ -76,22 +40,27 @@ enum ParseState {
 /// A terminal screen with a cursor and a byte-oriented VT parser.
 #[derive(Debug, Clone)]
 pub struct Terminal {
-    rows: usize,
-    cols: usize,
-    cells: Vec<Cell>,
-    cursor_row: usize,
-    cursor_col: usize,
-    pending_wrap: bool,
-    saved_cursor: (usize, usize),
-    saved_pen: (Color, Color, Attrs),
-    pen_fg: Color,
-    pen_bg: Color,
-    pen_attrs: Attrs,
+    pub(crate) rows: usize,
+    pub(crate) cols: usize,
+    pub(crate) cells: Vec<Cell>,
+    pub(crate) cursor_row: usize,
+    pub(crate) cursor_col: usize,
+    pub(crate) pending_wrap: bool,
+    pub(crate) saved_cursor: (usize, usize),
+    pub(crate) saved_pen: (Color, Color, Attrs),
+    pub(crate) pen_fg: Color,
+    pub(crate) pen_bg: Color,
+    pub(crate) pen_attrs: Attrs,
     state: ParseState,
     csi: String,
     csi_overflow: bool,
     utf8: Vec<u8>,
     bounds: ParserBounds,
+    pub(crate) modes: Modes,
+    pub(crate) scroll_top: usize,
+    pub(crate) scroll_bottom: usize,
+    pub(crate) main_screen: Option<Box<ScreenState>>,
+    pub(crate) replies: Vec<u8>,
     osc: Vec<u8>,
     osc_overflow: bool,
     osc_overflow_selector: Option<u32>,
@@ -122,6 +91,11 @@ impl Terminal {
             csi_overflow: false,
             utf8: Vec::new(),
             bounds: ParserBounds::default(),
+            modes: Modes::new(),
+            scroll_top: 0,
+            scroll_bottom: rows - 1,
+            main_screen: None,
+            replies: Vec::new(),
             osc: Vec::new(),
             osc_overflow: false,
             osc_overflow_selector: None,
@@ -353,8 +327,9 @@ impl Terminal {
             if self.csi_overflow {
                 self.discarded.csi_over_cap += 1;
             } else {
+                let private = self.csi.starts_with('?');
                 let params = self.parse_params();
-                self.handle_csi(final_byte, &params);
+                self.handle_csi(final_byte, private, &params);
             }
         } else if (0x20..=0x3f).contains(&byte) {
             if self.csi.len() >= self.bounds.csi_max_bytes {
@@ -524,47 +499,23 @@ impl Terminal {
 
     fn line_feed(&mut self) {
         self.pending_wrap = false;
-        if self.cursor_row + 1 < self.rows {
+        if self.cursor_row < self.scroll_bottom {
             self.cursor_row += 1;
-        } else {
+        } else if self.cursor_row == self.scroll_bottom {
             self.scroll_up(1);
+        } else if self.cursor_row + 1 < self.rows {
+            self.cursor_row += 1;
         }
     }
 
+    /// Scroll the active scroll region up by `count` lines.
     fn scroll_up(&mut self, count: usize) {
-        let count = count.min(self.rows);
-        if count == 0 {
-            return;
-        }
-        if count == self.rows {
-            for cell in &mut self.cells {
-                *cell = Cell::default();
-            }
-            return;
-        }
-        self.cells.copy_within(count * self.cols.., 0);
-        let tail = self.rows * self.cols - count * self.cols;
-        for cell in &mut self.cells[tail..] {
-            *cell = Cell::default();
-        }
+        self.scroll_region_up(count);
     }
 
+    /// Scroll the active scroll region down by `count` lines.
     fn scroll_down(&mut self, count: usize) {
-        let count = count.min(self.rows);
-        if count == 0 {
-            return;
-        }
-        if count == self.rows {
-            for cell in &mut self.cells {
-                *cell = Cell::default();
-            }
-            return;
-        }
-        self.cells
-            .copy_within(..(self.rows - count) * self.cols, count * self.cols);
-        for cell in &mut self.cells[..count * self.cols] {
-            *cell = Cell::default();
-        }
+        self.scroll_region_down(count);
     }
 
     fn parse_params(&self) -> Vec<usize> {
@@ -585,7 +536,7 @@ impl Terminal {
         }
     }
 
-    fn handle_csi(&mut self, final_byte: char, params: &[usize]) {
+    fn handle_csi(&mut self, final_byte: char, private: bool, params: &[usize]) {
         match final_byte {
             'H' | 'f' => {
                 let row = Self::param(params, 0, 1) - 1;
@@ -657,8 +608,10 @@ impl Terminal {
                 self.cursor_col = self.saved_cursor.1.min(self.cols - 1);
                 self.pending_wrap = false;
             }
-            // DSR ('n'), modes ('h'/'l'), scroll regions ('r') and others are
-            // accepted and ignored until they land in a later slice.
+            'n' => self.handle_dsr(params),
+            'h' => self.handle_modes(private, params, true),
+            'l' => self.handle_modes(private, params, false),
+            'r' => self.handle_scroll_region(params),
             _ => {}
         }
     }
@@ -835,50 +788,4 @@ impl Terminal {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn blank_terminal_has_no_text() {
-        let terminal = Terminal::new(4, 10);
-        assert_eq!(terminal.screen_text(), "");
-        assert_eq!(terminal.cursor(), (0, 0));
-    }
-
-    #[test]
-    fn resize_preserves_overlap() {
-        let mut terminal = Terminal::new(3, 5);
-        terminal.feed("abcde\r\nfghij");
-        terminal.resize(2, 3);
-        assert_eq!(terminal.screen_text(), "abc\nfgh");
-        assert_eq!(terminal.rows(), 2);
-        assert_eq!(terminal.cols(), 3);
-    }
-
-    #[test]
-    fn sgr_sets_and_resets_pen() {
-        let mut terminal = Terminal::new(2, 10);
-        terminal.feed("\x1b[1;3;31;44mX");
-        let cell = terminal.cell(0, 0).unwrap();
-        assert_eq!(cell.ch, 'X');
-        assert!(cell.attrs.bold);
-        assert!(cell.attrs.italic);
-        assert_eq!(cell.fg, Color::Indexed(1));
-        assert_eq!(cell.bg, Color::Indexed(4));
-        terminal.feed("\x1b[0mY");
-        let cell = terminal.cell(0, 1).unwrap();
-        assert_eq!(cell.fg, Color::Default);
-        assert_eq!(cell.bg, Color::Default);
-        assert_eq!(cell.attrs, Attrs::default());
-    }
-
-    #[test]
-    fn sgr_extended_colours() {
-        let mut terminal = Terminal::new(2, 10);
-        terminal.feed("\x1b[38;5;196ma\x1b[48;2;1;2;3mb");
-        assert_eq!(terminal.cell(0, 0).unwrap().fg, Color::Indexed(196));
-        assert_eq!(terminal.cell(0, 0).unwrap().ch, 'a');
-        assert_eq!(terminal.cell(0, 1).unwrap().bg, Color::Rgb(1, 2, 3));
-        assert_eq!(terminal.cell(0, 1).unwrap().ch, 'b');
-    }
-}
+mod unit_tests;

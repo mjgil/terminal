@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use eframe::egui;
-use terminal_core::{Color, Terminal};
+use terminal_core::{ArrowKey, Color, Terminal};
 
 use crate::session::Session;
 
@@ -42,10 +42,20 @@ impl TerminalApp {
         while let Ok(chunk) = self.rx.try_recv() {
             self.terminal.feed_bytes(&chunk);
         }
+        // DSR/CPR replies (CSI 5n / 6n) are queued by the core; write them
+        // back to the PTY so full-screen apps get their cursor reports.
+        let replies = self.terminal.take_replies();
+        if !replies.is_empty() {
+            self.session.write(&replies);
+        }
     }
 
     fn forward_input(&mut self, ctx: &egui::Context) {
         let mut bytes = Vec::new();
+        let up = self.terminal.arrow_key(ArrowKey::Up);
+        let down = self.terminal.arrow_key(ArrowKey::Down);
+        let right = self.terminal.arrow_key(ArrowKey::Right);
+        let left = self.terminal.arrow_key(ArrowKey::Left);
         ctx.input(|input| {
             for event in &input.events {
                 match event {
@@ -67,10 +77,10 @@ impl TerminalApp {
                             egui::Key::Backspace => bytes.push(0x7f),
                             egui::Key::Tab => bytes.push(b'\t'),
                             egui::Key::Escape => bytes.push(0x1b),
-                            egui::Key::ArrowUp => bytes.extend_from_slice(b"\x1b[A"),
-                            egui::Key::ArrowDown => bytes.extend_from_slice(b"\x1b[B"),
-                            egui::Key::ArrowRight => bytes.extend_from_slice(b"\x1b[C"),
-                            egui::Key::ArrowLeft => bytes.extend_from_slice(b"\x1b[D"),
+                            egui::Key::ArrowUp => bytes.extend_from_slice(up),
+                            egui::Key::ArrowDown => bytes.extend_from_slice(down),
+                            egui::Key::ArrowRight => bytes.extend_from_slice(right),
+                            egui::Key::ArrowLeft => bytes.extend_from_slice(left),
                             egui::Key::Home => bytes.extend_from_slice(b"\x1b[H"),
                             egui::Key::End => bytes.extend_from_slice(b"\x1b[F"),
                             egui::Key::Delete => bytes.extend_from_slice(b"\x1b[3~"),

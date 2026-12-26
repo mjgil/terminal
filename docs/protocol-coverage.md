@@ -57,9 +57,9 @@ Final byte with `CSI Ps... <final>`:
 | `m` | SGR select graphic rendition | see below | yes |
 | `s` | SCOSC save cursor (and pen) | — | yes |
 | `u` | SCORC restore cursor | — | yes |
-| `n` | DSR device status report | — | ignored |
-| `h` `l` | SM / RM modes, incl. private `?` modes | — | ignored |
-| `r` | DECSTBM scroll region | — | ignored |
+| `n` | DSR: `5n` -> `ESC[0n`, `6n` -> `ESC[<row>;<col>R` queued in `take_replies()` | — | yes (task 4) |
+| `h` `l` | SM / RM modes: `?1` DECCKM, `?7` DECAWM, `?25` DECTCEM, `?47`/`?1047`/`?1049` alt screen; unknown counted | — | yes (task 4) |
+| `r` | DECSTBM scroll region: `top;bottom` (region-relative index/SU/SD); no params resets + homes | — | yes (task 4) |
 
 ## SGR (`CSI ... m`)
 
@@ -102,10 +102,26 @@ Accepted OSC payloads are exposed through `Terminal::take_osc()` as a bounded
 payloads increment `osc_superseded()`). OSC 52 read queries are never answered
 by the parser.
 
+## Alternate screen, scroll regions and modes (task 4)
+
+- `?47` / `?1047` / `?1049` switch to a cleared alternate grid; the main
+  screen (grid, cursor, saved cursor/pen) is stashed and restored on leave.
+  `?1049` also restores the cursor position; `?47`/`?1047` leave it where the
+  app put it. Re-entering while active is a no-op.
+- DECSTBM (`CSI r`) sets zero-based inclusive scroll margins
+  `(scroll_top, scroll_bottom)`; line feeds at the bottom margin, `CSI S/T`
+  and index/scroll operations move content only inside the region and leave
+  rows outside it untouched. An invalid region (`top >= bottom`) resets to the
+  full screen.
+- SM/RM track `?1` application cursor keys (DECCKM), `?7` autowrap, `?25`
+  cursor visibility; `Terminal::modes()` exposes them and
+  `Terminal::arrow_key()` encodes `ESC O A/B/C/D` vs `ESC [ A/B/C/D`.
+- DSR replies are queued (`Terminal::take_replies()`), never written directly:
+  `CSI 5n` -> `ESC[0n`, `CSI 6n` -> `ESC[<row>;<col>R` (1-based).
+
 ## Not handled yet
 
-Wide/CJK/grapheme cells, alternate screen (`?1049`), scroll regions
-(`CSI r`), application cursor keys, bracketed paste, mouse reporting,
+Wide/CJK/grapheme cells, bracketed paste, mouse reporting,
 Kitty keyboard and graphics protocols, OSC 8 hyperlinks, OSC 9/99/777
 notifications, synchronized output, and reflow on resize. These are consumed
 (ignored) today so they never leak onto the screen, and are on the roadmap in

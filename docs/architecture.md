@@ -60,8 +60,11 @@ apps/terminal              egui/eframe binary
    - CSI state collects parameters until a final byte and handles cursor
      positioning/movement (`H f A B C a D E F G`, backtick, `d e`), erase
      (`J K X`), insert/delete (`@ P L M`), scroll (`S T`), SGR attributes and
-     colours (`m`), and cursor save/restore (`s u`); DSR (`n`), modes
-     (`h`/`l`) and scroll regions (`r`) are consumed and ignored for now;
+     colours (`m`), cursor save/restore (`s u`), DSR replies (`n` -> queued,
+     `take_replies()`), SM/RM modes incl. private `?1/?7/?25/?47/?1047/?1049`
+     (`crates/terminal-core/src/modes.rs`, `conformance.rs`), and DECSTBM
+     scroll regions (`r`) that constrain `CSI S/T` and bottom-margin line
+     feeds;
    - OSC text is buffered with per-class MEM-1 bounds until BEL (`0x07`) or ST
      (`ESC \`), then exposed as a bounded `OscPayload` via `take_osc()`;
      over-cap/unknown payloads are discarded with `DiscardCounters`
