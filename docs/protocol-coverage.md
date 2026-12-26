@@ -119,9 +119,34 @@ by the parser.
 - DSR replies are queued (`Terminal::take_replies()`), never written directly:
   `CSI 5n` -> `ESC[0n`, `CSI 6n` -> `ESC[<row>;<col>R` (1-based).
 
+## Wide/CJK/grapheme cells, bracketed paste, mouse and synchronized output (task 5)
+
+- Cell width comes from `crates/terminal-core/src/width.rs` (`char_width`):
+  0 for combining/zero-width, 2 for East Asian Wide/Fullwidth and wide
+  emoji, 1 otherwise. A wide character writes its cell plus a
+  `CONTINUATION` (`\u{0}`) cell; `line_text`/`screen_text` skip continuation
+  cells. A wide character that would straddle the right margin wraps first.
+  Erase (`J/K/X`) clears both halves of a wide pair; resize copies the
+  top-left overlap and clears combining marks.
+- Combining marks attach to the previous cell (bounded to
+  `MAX_COMBINING_PER_CELL = 4`; extras discarded) and are cleared on
+  scroll/insert/delete/reset.
+- Bracketed paste (`?2004`): `Modes.bracketed_paste`; `frame_paste()` wraps
+  pasted text in `ESC[200~`/`ESC[201~` only when active.
+- Mouse reporting modes `?9` X10, `?1000` normal, `?1002` button-drag,
+  `?1003` any-event, with encodings `?1006` SGR (`ESC[<b;x;yM/m`) and `?1015`
+  urxvt (`ESC[b;x;yM`), legacy X10 bytes otherwise
+  (`crates/terminal-core/src/input.rs`: `encode_mouse`,
+  `mouse_reporting_enabled`). `Modes.mouse_mode`/`mouse_encoding` expose
+  state; events are filtered by mode.
+- Synchronized output (`?2026`): `Modes.synchronized_output` flag; the app may
+  coalesce redraws while active.
+- Formatter: continued lines skip continuation cells so plain/styled text has
+  one glyph per wide character.
+
 ## Not handled yet
 
-Wide/CJK/grapheme cells, bracketed paste, mouse reporting,
+Kitty keyboard and graphics protocols,
 Kitty keyboard and graphics protocols, OSC 8 hyperlinks, OSC 9/99/777
 notifications, synchronized output, and reflow on resize. These are consumed
 (ignored) today so they never leak onto the screen, and are on the roadmap in

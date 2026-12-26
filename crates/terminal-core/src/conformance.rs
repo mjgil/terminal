@@ -102,7 +102,6 @@ impl Terminal {
                             self.leave_alt_screen(true);
                         }
                     }
-                    2004 => {}
                     _ => {
                         self.modes.unknown_modes += self.modes.set_private(mode, enabled);
                     }
@@ -150,6 +149,7 @@ impl Terminal {
         if count == 0 {
             return;
         }
+        self.combining.clear();
         let top_index = top * self.cols;
         let bottom_index = (bottom + 1) * self.cols;
         if count == height {
@@ -178,6 +178,7 @@ impl Terminal {
         if count == 0 {
             return;
         }
+        self.combining.clear();
         let top_index = top * self.cols;
         let bottom_index = (bottom + 1) * self.cols;
         if count == height {

@@ -226,7 +226,8 @@ a visible one-line warning and still spawns the shell.
   out of scope v1); selection clears on click/escape/pane close; selected text
   is plain UTF-8 with trailing spaces trimmed; copy action writes to system
   clipboard and, on Linux, primary selection; paste honors bracketed paste
-  (`?2004`) and inserts newline-confirming behavior if configured.
+  (`?2004`, implemented in `terminal-core` `frame_paste`) and inserts
+  newline-confirming behavior if configured.
 - **OSC 52 clipboard**: bounded writes (`clipboard_max_bytes`, default 1 MiB)
   allowed by default; reads/queries denied by default; both configurable and
   logged/counted; denied/oversized payloads are dropped without blocking output.

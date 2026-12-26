@@ -18,7 +18,10 @@ mod bounds;
 mod cell;
 mod conformance;
 use conformance::ScreenState;
+mod input;
 mod modes;
+mod wide;
+mod width;
 pub use bounds::{
     truncate_command, truncate_history_entry, truncate_output_line, DiscardCounters, OscPayload,
     ParserBounds, CSI_MAX_BYTES, HISTORY_COMMAND_MAX_BYTES, HISTORY_OUTPUT_LINE_MAX_BYTES,
@@ -26,7 +29,9 @@ pub use bounds::{
 };
 pub use cell::{Attrs, Cell, Color};
 pub use conformance::ArrowKey;
-pub use modes::Modes;
+pub use input::{encode_mouse, frame_paste, mouse_reporting_enabled, MouseEvent, MouseEventKind};
+pub use modes::{Modes, MouseEncoding, MouseMode};
+pub use width::{char_width, is_combining, is_wide, CONTINUATION, MAX_COMBINING_PER_CELL};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ParseState {
@@ -61,6 +66,7 @@ pub struct Terminal {
     pub(crate) scroll_bottom: usize,
     pub(crate) main_screen: Option<Box<ScreenState>>,
     pub(crate) replies: Vec<u8>,
+    pub(crate) combining: Vec<(usize, char)>,
     osc: Vec<u8>,
     osc_overflow: bool,
     osc_overflow_selector: Option<u32>,
@@ -96,6 +102,7 @@ impl Terminal {
             scroll_bottom: rows - 1,
             main_screen: None,
             replies: Vec::new(),
+            combining: Vec::new(),
             osc: Vec::new(),
             osc_overflow: false,
             osc_overflow_selector: None,
@@ -206,10 +213,10 @@ impl Terminal {
             return String::new();
         }
         let start = row * self.cols;
-        let mut line: String = self.cells[start..start + self.cols]
-            .iter()
-            .map(|cell| cell.ch)
-            .collect();
+        let mut line = String::new();
+        for col in 0..self.cols {
+            line.push_str(&self.cell_text_at(start + col));
+        }
         while line.ends_with(' ') {
             line.pop();
         }
@@ -248,6 +255,7 @@ impl Terminal {
         self.cursor_row = self.cursor_row.min(rows - 1);
         self.cursor_col = self.cursor_col.min(cols - 1);
         self.pending_wrap = false;
+        self.combining.clear();
     }
 
     fn reset_pen(&mut self) {
@@ -477,24 +485,7 @@ impl Terminal {
     }
 
     fn put_char(&mut self, ch: char) {
-        if self.pending_wrap {
-            self.cursor_col = 0;
-            self.line_feed();
-            self.pending_wrap = false;
-        }
-        let index = self.cursor_row * self.cols + self.cursor_col;
-        self.cells[index] = Cell {
-            ch,
-            fg: self.pen_fg,
-            bg: self.pen_bg,
-            attrs: self.pen_attrs,
-        };
-        if self.cursor_col + 1 >= self.cols {
-            self.cursor_col = self.cols - 1;
-            self.pending_wrap = true;
-        } else {
-            self.cursor_col += 1;
-        }
+        self.put_char_wide(ch);
     }
 
     fn line_feed(&mut self) {
@@ -692,9 +683,7 @@ impl Terminal {
             2 => (row_start, row_start + self.cols),
             _ => return,
         };
-        for cell in &mut self.cells[from..to] {
-            *cell = Cell::default();
-        }
+        self.clear_range(from, to);
         if mode == 0 || mode == 2 {
             self.pending_wrap = false;
         }
@@ -705,20 +694,22 @@ impl Terminal {
             0 => {
                 self.erase_line(0);
                 let next_row = (self.cursor_row + 1) * self.cols;
-                for cell in &mut self.cells[next_row..] {
-                    *cell = Cell::default();
-                }
+                let total = self.rows * self.cols;
+                self.clear_range(next_row, total);
             }
             1 => {
                 self.erase_line(1);
                 let row_start = self.cursor_row * self.cols;
-                for cell in &mut self.cells[..row_start] {
-                    *cell = Cell::default();
-                }
+                self.clear_range(0, row_start);
             }
             2 | 3 => {
+                let total = self.rows * self.cols;
                 for cell in &mut self.cells {
                     *cell = Cell::default();
+                }
+                self.combining.clear();
+                if total == 0 {
+                    self.combining.clear();
                 }
             }
             _ => {}
@@ -729,12 +720,11 @@ impl Terminal {
         let row_start = self.cursor_row * self.cols;
         let from = row_start + self.cursor_col;
         let to = row_start + (self.cursor_col + count).min(self.cols);
-        for cell in &mut self.cells[from..to] {
-            *cell = Cell::default();
-        }
+        self.clear_range(from, to);
     }
 
     fn insert_chars(&mut self, count: usize) {
+        self.combining.clear();
         let count = count.min(self.cols - self.cursor_col);
         let row_start = self.cursor_row * self.cols;
         let col = self.cursor_col;
@@ -748,6 +738,7 @@ impl Terminal {
     }
 
     fn delete_chars(&mut self, count: usize) {
+        self.combining.clear();
         let count = count.min(self.cols - self.cursor_col);
         let row_start = self.cursor_row * self.cols;
         let col = self.cursor_col;
@@ -761,6 +752,7 @@ impl Terminal {
     }
 
     fn insert_lines(&mut self, count: usize) {
+        self.combining.clear();
         let count = count.min(self.rows - self.cursor_row);
         let row_start = self.cursor_row * self.cols;
         for index in (row_start + count * self.cols..self.rows * self.cols).rev() {
@@ -774,6 +766,7 @@ impl Terminal {
     }
 
     fn delete_lines(&mut self, count: usize) {
+        self.combining.clear();
         let count = count.min(self.rows - self.cursor_row);
         let row_start = self.cursor_row * self.cols;
         let tail = self.rows * self.cols;

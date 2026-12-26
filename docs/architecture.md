@@ -75,7 +75,11 @@ apps/terminal              egui/eframe binary
      truncate the displayed grid;
    - the full sequence matrix lives in [protocol-coverage.md](protocol-coverage.md).
 3. **Screen** — `Terminal` stores a `rows * cols` grid of
-   `Cell { ch, fg, bg, attrs }` plus a pen (`pen_fg`, `pen_bg`, `pen_attrs`)
+   `Cell { ch, fg, bg, attrs }` (see `crates/terminal-core/src/cell.rs`) plus
+   a pen (`pen_fg`, `pen_bg`, `pen_attrs`); width/combining handling lives in
+   `width.rs`/`wide.rs` (wide chars use a `CONTINUATION` cell, combining marks
+   are bounded per cell), mouse/paste encoding in `input.rs`, and modes in
+   `modes.rs`
    applied to every printed cell. `Color` is `Default`, `Indexed(u8)` or
    `Rgb(u8, u8, u8)`; `Attrs` carries bold, dim, italic, underline, blink,
    reverse, hidden and strike. The cursor has pending-wrap semantics (writing
