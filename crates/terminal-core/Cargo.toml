@@ -1,0 +1,11 @@
+[package]
+name = "terminal-core"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Dependency-free 0BSD terminal emulator core: VT parser, screen grid, and formatter"
+
+[lib]
+doctest = false
+
+[dependencies]

@@ -1,0 +1,16 @@
+[package]
+name = "terminal"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "A 0BSD cross-platform terminal emulator for macOS and Linux"
+
+[[bin]]
+name = "terminal"
+path = "src/main.rs"
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+portable-pty.workspace = true
+terminal-core = { path = "../../crates/terminal-core" }
