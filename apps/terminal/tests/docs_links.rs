@@ -46,7 +46,10 @@ fn links_in_line(line: &str) -> Vec<&str> {
             break;
         };
         let end = start + end_offset;
-        let target = line[start..end].split_whitespace().next().unwrap_or_default();
+        let target = line[start..end]
+            .split_whitespace()
+            .next()
+            .unwrap_or_default();
         if !target.is_empty() {
             links.push(target);
         }
@@ -64,7 +67,10 @@ fn repository_markdown_relative_links_resolve() {
         .parent()
         .and_then(Path::parent)
         .expect("apps/terminal lives two levels below the repository root");
-    let mut files = vec![repo_root.join("README.md"), repo_root.join("CONTRIBUTING.md")];
+    let mut files = vec![
+        repo_root.join("README.md"),
+        repo_root.join("CONTRIBUTING.md"),
+    ];
     collect_markdown(&repo_root.join("docs"), &mut files);
 
     let mut broken = Vec::new();

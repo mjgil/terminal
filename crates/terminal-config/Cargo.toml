@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Malcom Gilbert
+#
+# SPDX-License-Identifier: 0BSD
+
+[package]
+name = "terminal-config"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "0BSD layout and profile configuration schema for terminal (layouts.toml, terminal.toml)"
+
+[lib]
+doctest = false
+
+[dependencies]
+serde = { workspace = true }
+toml = { workspace = true }

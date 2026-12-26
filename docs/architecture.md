@@ -6,6 +6,27 @@ crates/terminal-core       pure library, no UI, no external dependencies
                            + screen grid + cursor + pen + formatter
   tests/core_api.rs        core behavior tests
 
+crates/terminal-history    SQLite WAL/FTS5 history store, no UI, no PTY
+  src/lib.rs               HistoryStore, normalize_text, text_hash
+  src/config.rs            HistoryConfig (output capture defaults off)
+  src/entry.rs             EntryKind, HistoryEntry
+  src/error.rs             HistoryError
+  src/query.rs             HistoryQuery, HistoryPage, HistoryScope
+  src/retention.rs         retention chunk/shutdown constants
+  src/store.rs             HistoryStore handle + writer queue types
+  deps: rusqlite (bundled), sha2
+
+crates/terminal-config     layouts.toml/terminal.toml schema v1, no UI, no PTY
+  src/lib.rs               LayoutsFile, Layout, TabSpec, PaneSpec, Profile,
+                           StartLocation, LayoutError, ConfigError
+  src/schema.rs            versioned TOML schema types
+  src/profiles.rs          named launch/appearance profile defaults
+  src/resolution.rs        StartLocation parsing + resolution
+  src/validate.rs          strict structural validation
+  src/save.rs              provenance-aware atomic save
+  src/error.rs             LayoutError, ConfigError
+  deps: serde (derive), toml
+
 apps/terminal              egui/eframe binary
   src/main.rs              CLI mode dispatch, windowed app bootstrap
   src/cli.rs               --help, --version, --check (headless smoke test)

@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Malcom Gilbert
+#
+# SPDX-License-Identifier: 0BSD
+
+[package]
+name = "terminal-history"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "0BSD SQLite WAL/FTS5 command and output history store for terminal"
+
+[lib]
+doctest = false
+
+[dependencies]
+rusqlite = { workspace = true }
+sha2 = { workspace = true }

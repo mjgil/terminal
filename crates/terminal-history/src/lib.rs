@@ -1,0 +1,44 @@
+// SPDX-FileCopyrightText: 2026 Malcom Gilbert
+//
+// SPDX-License-Identifier: 0BSD
+//! `terminal-history` owns the local SQLite (WAL + FTS5) history index for
+//! per-pane and global command/output history, as specified in
+//! `docs/spec-history-index.md` and `docs/spec-memory-budget.md`.
+//!
+//! Privacy default: command capture is on (redacted, local-only) and output
+//! capture is **off** (`HistoryConfig::store_output = false`). All database
+//! work runs on the writer thread owned by `HistoryStore`; callers hold only a
+//! bounded sender.
+//!
+//! This module tree is the scaffolding delivered by task 2. Dedup/time-stamp
+//! hashing, schema/migrations, tiered queries, retention, recovery and the
+//! bounded writer queue are filled in by the history tasks (see
+//! `docs/task-list-2026-12-26-r2.md`).
+
+mod config;
+mod entry;
+mod error;
+mod query;
+mod retention;
+mod store;
+
+pub use config::HistoryConfig;
+pub use entry::{EntryKind, HistoryEntry};
+pub use error::HistoryError;
+pub use query::{HistoryPage, HistoryQuery, HistoryScope};
+pub use retention::{RETENTION_CHUNK_ROWS, SHUTDOWN_FLUSH_MS};
+pub use store::HistoryStore;
+
+/// Normalize history text for hashing and dedup (HIST-5): strip trailing
+/// `\r`, spaces and tabs, keeping internal whitespace and case.
+pub fn normalize_text(text: &str) -> &str {
+    text.trim_end_matches(['\r', ' ', '\t'])
+}
+
+/// 32-byte SHA-256 of the normalized UTF-8 text (HIST-5).
+pub fn text_hash(text: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(normalize_text(text).as_bytes());
+    hasher.finalize().into()
+}

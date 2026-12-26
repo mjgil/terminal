@@ -22,7 +22,7 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 3. **Traceable requirements.** Each spec uses stable requirement IDs
    (`MP-n`, `HIST-n`, `LAY-n`, `MEM-n`) that tests and PR descriptions cite.
 4. **0BSD docs.** Markdown files under `docs/*.md` are covered by the `REUSE.toml`
-   aggregate (`SPDX-License-Identifier: 0BSD`); docs must not embed GPL/AGPL/BUSL
+   aggregate (license `0BSD`); docs must not embed GPL/AGPL/BUSL
    code or copied prose.
 5. **Docs travel with code.** A PR that changes parser behaviour, persisted data,
    memory-relevant structures or CLI/config surface updates the matching doc in
