@@ -443,6 +443,9 @@ LIMIT :limit;
   first; representation frozen in [spec-memory-budget.md](spec-memory-budget.md)
   B3). Older lines are dropped from RAM; if history persistence is enabled they
   are already indexed from the capture stream (output capture only if opted in).
+  Implementation (task 7): `terminal-core` `ScrollbackRing` + `ScrollbackEvent::CompletedLine`
+  (`take_scrollback_events()`) provide the completed-line capture stream;
+  tests in `crates/terminal-core/tests/scrollback.rs`.
 - **HIST-19** Optional `history.max_age_days` (0 = off) prunes entries older
   than the age from closed/inactive panes.
 - **HIST-20** Retention runs at startup, on idle, and when thresholds cross;

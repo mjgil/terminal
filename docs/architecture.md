@@ -86,7 +86,12 @@ apps/terminal              egui/eframe binary
    a pen (`pen_fg`, `pen_bg`, `pen_attrs`); width/combining handling lives in
    `width.rs`/`wide.rs` (wide chars use a `CONTINUATION` cell, combining marks
    are bounded per cell), mouse/paste encoding in `input.rs`, and modes in
-   `modes.rs`
+   `modes.rs`; scrollback lives in `crates/terminal-core/src/scrollback.rs`
+   as compact `ScrollbackLine { text, StyleRun runs, width, wrapped }` lines
+   (never dense cells), capped at 5000 lines / 2 MiB encoded bytes with
+   oldest-first eviction, a clamped viewport offset, and `ScrollbackEvent`
+   completion events for history capture; lines leave the top of the main
+   screen into the ring when the scroll region starts at row 0
    applied to every printed cell. `Color` is `Default`, `Indexed(u8)` or
    `Rgb(u8, u8, u8)`; `Attrs` carries bold, dim, italic, underline, blink,
    reverse, hidden and strike. The cursor has pending-wrap semantics (writing

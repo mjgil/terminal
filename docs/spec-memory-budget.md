@@ -81,6 +81,23 @@ documenting `Cell` size and a test asserting the 2 MiB cap trips before an
 unbounded line count. The displayed grid remains a dense `Cell` grid sized to
 the viewport only.
 
+**Implementation note (task 7):** `crates/terminal-core/src/scrollback.rs`
+implements the frozen B3 representation: `ScrollbackLine { text, runs:
+Vec<StyleRun { len, fg, bg, attrs }>, width, wrapped }`, `ScrollbackRing`
+with `SCROLLBACK_MAX_LINES = 5000` and `SCROLLBACK_MAX_BYTES = 2 MiB`
+(`retained_bytes()`), oldest-first eviction (`evicted_lines`), oversized
+single-line drop (`oversized_dropped`), clamped `offset()`/`viewport(height)`,
+`clear()` resetting the counter to 0, `resize()` clamping only (no reflow in
+v1). Byte accounting is `text.len() + STYLE_RUN_BYTES (20) * runs + LINE_OVERHEAD
+(72)`; the 20/72 constants are the real `size_of::<StyleRun>()` (18 B) and
+String+Vec+header overhead so the 2 MiB cap is an upper bound on real memory.
+`Terminal` captures rows scroll away from the top of the main screen into the
+ring and queues `ScrollbackEvent::CompletedLine` for history capture
+(`take_scrollback_events()`); tests in `crates/terminal-core/tests/scrollback.rs`
+assert the accounting formula, byte-cap-before-line-cap behaviour, eviction
+order, oversized line handling, viewport clamping, drop freeing the ring and
+`Cell` size (`<= 32 B`).
+
 **MEM-1 (bounded input before allocation, per protocol class):**
 - CSI parameter buffer ≤ 256 B, UTF-8 partial buffer ≤ 4 B, command line ≤ 16 KiB.
 - History output-line entry cap = 64 KiB **for history entries only**; the

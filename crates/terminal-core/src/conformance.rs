@@ -153,10 +153,19 @@ impl Terminal {
         let top_index = top * self.cols;
         let bottom_index = (bottom + 1) * self.cols;
         if count == height {
+            // Capture the rows that scroll out before clearing them.
+            for row in top..=bottom {
+                self.capture_scrolled_line(row);
+            }
             for cell in &mut self.cells[top_index..bottom_index] {
                 *cell = Cell::default();
             }
             return;
+        }
+        if top == 0 {
+            for offset in 0..count {
+                self.capture_scrolled_line(offset);
+            }
         }
         self.cells
             .copy_within(top_index + count * self.cols..bottom_index, top_index);

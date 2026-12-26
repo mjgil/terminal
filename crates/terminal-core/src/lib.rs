@@ -21,6 +21,7 @@ use conformance::ScreenState;
 mod input;
 mod modes;
 mod osc;
+mod scrollback;
 mod wide;
 mod width;
 pub use bounds::{
@@ -36,6 +37,10 @@ pub use osc::{
     parse_prompt_mark, sanitize_text, ClipboardEvent, Hyperlink, HyperlinkEvent, HyperlinkSpan,
     HyperlinkTable, PromptMark, HYPERLINK_MAX_ENTRIES, HYPERLINK_MAX_TOTAL_BYTES,
     HYPERLINK_PARAMS_MAX_BYTES, HYPERLINK_URI_MAX_BYTES,
+};
+pub use scrollback::{
+    ScrollbackEvent, ScrollbackLimits, ScrollbackLine, ScrollbackRing, StyleRun, LINE_OVERHEAD,
+    SCROLLBACK_MAX_BYTES, SCROLLBACK_MAX_LINES, STYLE_RUN_BYTES,
 };
 pub use width::{char_width, is_combining, is_wide, CONTINUATION, MAX_COMBINING_PER_CELL};
 
@@ -79,6 +84,8 @@ pub struct Terminal {
     pub(crate) hyperlink_events: Vec<HyperlinkEvent>,
     pub(crate) prompt_mark: Option<PromptMark>,
     pub(crate) clipboard_event: Option<ClipboardEvent>,
+    pub(crate) scrollback: ScrollbackRing,
+    pub(crate) scrollback_events: Vec<ScrollbackEvent>,
     osc: Vec<u8>,
     osc_overflow: bool,
     osc_overflow_selector: Option<u32>,
@@ -125,6 +132,8 @@ impl Terminal {
             hyperlink_events: Vec::new(),
             prompt_mark: None,
             clipboard_event: None,
+            scrollback: ScrollbackRing::new(ScrollbackLimits::default()),
+            scrollback_events: Vec::new(),
             osc: Vec::new(),
             osc_overflow: false,
             osc_overflow_selector: None,
