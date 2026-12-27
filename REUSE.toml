@@ -10,6 +10,7 @@ path = [
     "THIRD_PARTY_NOTICES.md",
     "deny.toml",
     "docs/*.md",
+    "docs/decisions/*.md",
     "rust-toolchain.toml",
     "rustfmt.toml",
     ".github/workflows/*.yml",
