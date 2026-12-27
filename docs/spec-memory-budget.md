@@ -81,6 +81,12 @@ documenting `Cell` size and a test asserting the 2 MiB cap trips before an
 unbounded line count. The displayed grid remains a dense `Cell` grid sized to
 the viewport only.
 
+**B12 admission note (task 35):** `apps/terminal/src/layout_launch.rs`
+`admit_panes` refuses a layout when `panes > layout.max_panes` (64) OR when the
+remaining B11 soft budget is less than `panes × PER_PANE_RESERVE_BYTES` (4 MiB
+default) — conjunctive, before any pane spawns; the error names the pane count
+or the needed/available bytes.
+
 **B6/MEM-8/MEM-9 retention note (task 26):** `crates/terminal-history/src/retention.rs`
 enforces B6 (`max_db_bytes` 128 MiB) and per-pane caps in bounded 10k-row
 chunks with checkpoints, protects the active pane from global/age pruning,

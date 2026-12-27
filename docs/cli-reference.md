@@ -36,6 +36,14 @@ the unconfirmed delete) without modifying the file. `--save-layout` requires
 `--from-layout`; `--rename` requires `--import-layout`; location/command
 options require `--save-layout`.
 
+## Launch behaviour (task 35)
+
+`--layout`/`--tabs`/`--multipane` validate the layout and admission before any
+pane spawns: a layout with more than `layout.max_panes = 64` panes or one
+exceeding the remaining memory budget (panes × 4 MiB) is refused with a single
+clear message and exit code 1 (no partial window). Per-pane spawn failures are
+isolated: the failed pane is reported and the remaining panes still launch.
+
 ## Other flags
 
 | Flag | Meaning |

@@ -350,6 +350,17 @@ follow LAY-11.
 
 ## 6. CLI surface
 
+*(Task 35 status: `apps/terminal/src/layout_launch.rs` — `plan_layout_window`
+builds tabs/pane trees, geometry, profiles, start locations, commands and
+`active_tab`/`active_pane` selection from a layout without spawning; `admit_panes`
+enforces the conjunctive B12 check (`layout.max_panes = 64` AND remaining B11
+budget ≥ panes × 4 MiB reserve) before any pane spawns;
+`spawn_launched_window` isolates per-pane spawn failures; `window_open_diagnostic`
+gives a single headless error message. Tests in
+`apps/terminal/tests/layout_launch.rs`: 4-pane geometry + `stty size`, tabset
+examples with/without start locations, active_tab selection, spawn failure
+isolation, >64 panes and insufficient budget refused before spawning.)*
+
 ```
 terminal                         # default: one tab, one pane, inherit cwd
 terminal --layout NAME           # launch saved layout (either kind)
