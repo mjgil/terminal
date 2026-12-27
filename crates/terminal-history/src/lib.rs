@@ -19,6 +19,7 @@ mod capture;
 mod config;
 mod entry;
 mod error;
+mod output;
 mod query;
 mod retention;
 mod schema;
@@ -32,6 +33,10 @@ pub use capture::{
 pub use config::HistoryConfig;
 pub use entry::{EntryKind, HistoryEntry};
 pub use error::HistoryError;
+pub use output::{
+    output_entry, prepare_output, should_coalesce, write_entry, InsertOutcome, NewEntry,
+    OutputCapture,
+};
 pub use query::{HistoryPage, HistoryQuery, HistoryScope};
 pub use retention::{RETENTION_CHUNK_ROWS, SHUTDOWN_FLUSH_MS};
 pub use schema::{

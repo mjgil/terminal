@@ -81,6 +81,14 @@ documenting `Cell` size and a test asserting the 2 MiB cap trips before an
 unbounded line count. The displayed grid remains a dense `Cell` grid sized to
 the viewport only.
 
+**History privacy note (task 22):** output capture stays **off** by default
+(`HistoryConfig::store_output = false`); when enabled
+(`crates/terminal-history/src/output.rs`) entries are truncated to 64 KiB
+with a marker and the display grid/scrollback are untouched, echo/OSC 133
+command windows and alternate-screen output are suppressed, and write-time
+coalescing (B5-free, writer-side) keeps rows collapsed so the bounded queue
+and DB caps are not inflated by duplicate redraws.
+
 **Broadcast memory note (task 17):** broadcast input clones the key byte
 buffer once per included pane recipient (`plan_delivery`/`deliver` borrow the
 bytes once); it does not accumulate per-pane buffers or per-byte copies, and the

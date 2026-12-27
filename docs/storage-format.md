@@ -59,6 +59,17 @@ kept); `ts_utc`/`first_ts_utc` are fixed-width `YYYY-MM-DDTHH:MM:SS.sssZ`
 `command_max_bytes` (16 KiB) with a `…` marker; exclude patterns and redactions
 are applied **before** hashing and storage.
 
+## Write-time coalescing fields (task 22)
+
+Coalescing is done by the writer (`output::write_entry`), never by queries.
+When the new entry has the same `(pane_id, kind, text_hash)` as the last row
+of that pane within `dedup_window_ms` (1000 ms, compared via same-pane
+`ts_mono_ns`), the existing row is updated: `ts_utc` and `ts_mono_ns` move to
+the latest occurrence and `dup_count` increments; `first_ts_utc` and `seq`
+stay at the first occurrence. `InsertOutcome::{Inserted(id), Coalesced(id,
+dup_count)}` reports the outcome. Outside the window (or for a different
+kind/hash) a new row is inserted.
+
 ## Tests
 
 `crates/terminal-history/tests/store_schema.rs`: pragmas/migrations, FTS

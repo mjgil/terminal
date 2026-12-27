@@ -96,6 +96,16 @@ closed_at     TEXT                               (pane closed time, nullable)
 
 ### 3.2 Capturing rules
 
+*(Task 22 status: `crates/terminal-history/src/output.rs` implements opt-in
+output capture (`OutputCapture`, default `store_output = false`): finalized LF
+lines only, echo/OSC 133 command-window suppression, CR rewrite collapsing
+(`rewrite_line`), alternate-screen ignore (`set_alt_screen`), bounded partial
+snapshot on idle/close, 64 KiB history-entry truncation (`prepare_output`)
+without touching the display line; write-time coalescing `should_coalesce`/
+`write_entry`/`InsertOutcome` updates `ts_utc`/`ts_mono_ns`/`dup_count` while
+keeping `seq`/`first_ts_utc`; tests in
+`crates/terminal-history/tests/output_capture.rs`.)*
+
 *(Task 21 status: `crates/terminal-history/src/capture.rs` implements the
 command-capture pipeline — `CommandCapture::on_mark` for OSC 133 `A/C/D;exit`
 windows (exit code + duration), `on_submitted_line` fallback when no shell
