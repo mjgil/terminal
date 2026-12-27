@@ -7,7 +7,9 @@ Related: [multipane spec](../spec-multipane.md) · [architecture](../architectur
 
 Defaults follow MP-9/§5 of the multipane spec: `Ctrl+Shift+...` on Linux and
 `Cmd+...` on macOS for app-level actions. The egui app currently accepts the
-Ctrl+Shift bindings below plus the menu buttons.
+Ctrl+Shift bindings below plus the menu buttons; every action is reachable
+from the keyboard (see [accessibility](../accessibility.md)) and the menu bar
+exposes the same actions on both platforms.
 
 ## App actions (v1, task 10)
 

@@ -34,6 +34,14 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 
 ## 2. Current documentation inventory (2026-12-26)
 
+*(Task 53 status: `docs/user-guide/{keybindings,layouts,history-search,recipes}.md`
+completed with platform defaults/differences, multipane/tabset examples with
+and without starting locations, Save Layout flow, history picker ordering,
+scrollback/selection/zoom-reflow notes and dev-workspace/logs/project-tabs
+recipes; every `terminal ...` example executed headlessly by
+`scripts/verify-user-guide.sh`; TOML examples parsed by
+`apps/terminal/tests/user_guide.rs`; docs index/README links verified.)*
+
 *(Task 52 status: ADR-0001 reviewed and set to Accepted with requirement/test
 traceability + sign-off; ADR-0002 (history storage/ordering/dedup/FTS) and
 ADR-0003 (memory budgets/pressure policy/launcher) written and Accepted with

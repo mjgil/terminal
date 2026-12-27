@@ -50,6 +50,133 @@ Use the `Save Layout...` menu action (suggested `Cmd/Ctrl+Alt+S`): choose
 whether to include starting locations (default off) and layout-origin commands
 (default off; live shell commands are never captured).
 
+### Recipe: dev workspace
+
+A 3-pane workspace: editor on the left, two shells stacked on the right.
+
+```toml
+version = 1
+
+[[layout]]
+id = "dev-workspace"
+kind = "multipane"
+name = "Dev workspace"
+active_pane = "root.second.first"
+
+[[layout.tabs]]
+title = "app"
+
+[layout.tabs.root]
+type = "split"
+axis = "horizontal"
+ratio = 0.6
+
+[layout.tabs.root.first]
+type = "pane"
+profile = "dev"
+start_location = "~/src/app"
+command = ["nvim"]
+
+[layout.tabs.root.second]
+type = "split"
+axis = "vertical"
+ratio = 0.5
+
+[layout.tabs.root.second.first]
+type = "pane"
+profile = "default"
+start_location = "~/src/app"
+
+[layout.tabs.root.second.second]
+type = "pane"
+profile = "default"
+start_location = "~/src/app"
+```
+
+Save into `layouts.toml`, then launch and inspect it headlessly:
+
+```sh
+terminal --show-layout dev-workspace
+terminal --multipane dev-workspace
+```
+
+### Recipe: logs
+
+A two-tab workspace: app on top, logs below.
+
+```toml
+version = 1
+
+[[layout]]
+id = "dev-logs"
+kind = "multipane"
+name = "App + logs"
+
+[[layout.tabs]]
+title = "app"
+
+[layout.tabs.root]
+type = "split"
+axis = "vertical"
+ratio = 0.6
+
+[layout.tabs.root.first]
+type = "pane"
+start_location = "~/src/app"
+
+[layout.tabs.root.second]
+type = "pane"
+command = ["tail", "-f", "log/app.log"]
+hold = false
+
+[[layout.tabs]]
+title = "shell"
+[layout.tabs.root]
+type = "pane"
+```
+
+### Recipe: project tabs
+
+Three single-pane tabs, one per project directory (a `tabset` with starting
+locations):
+
+```toml
+version = 1
+
+[[layout]]
+id = "project-tabs"
+kind = "tabset"
+name = "Project tabs"
+
+[[layout.tabs]]
+title = "web"
+start_location = "~/src/web"
+
+[[layout.tabs]]
+title = "api"
+start_location = "~/src/api"
+
+[[layout.tabs]]
+title = "notes"
+start_location = "~/notes"
+```
+
+```sh
+terminal --tabs project-tabs
+```
+
+### Platform differences
+
+- macOS app-level shortcuts use `Cmd` where Linux uses `Ctrl` (the menu
+  actions are identical); `Cmd+click` opens OSC 8 links on macOS, `Ctrl+click`
+  on Linux.
+- `--memory-max` uses a systemd user scope on Linux and a sampled RSS watchdog
+  on macOS (see [cli-reference.md](../cli-reference.md)).
+- Config/history paths follow the per-OS table in
+  [config-reference.md](../config-reference.md).
+- Linux `.desktop`/icon install via `scripts/install-linux.sh`; macOS
+  `Terminal.app` via `scripts/install-apps.sh`.
+
 ### Launch a saved layout
 
 `terminal --layout NAME` (id or path), `--tabs NAME`, `--multipane NAME`;

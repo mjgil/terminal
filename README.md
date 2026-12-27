@@ -78,6 +78,11 @@ Full flag, exit-code and environment reference: [docs/cli-reference.md](docs/cli
 | `SHELL` | Shell to spawn (default `/bin/sh`) |
 | `TERMINAL_CODESIGN_IDENTITY` | macOS installer signing identity (default ad-hoc) |
 
+User guide: [layouts](docs/user-guide/layouts.md),
+[keybindings](docs/user-guide/keybindings.md),
+[history search](docs/user-guide/history-search.md),
+[recipes](docs/user-guide/recipes.md).
+
 ## How it works
 
 See [docs/architecture.md](docs/architecture.md) and the [documentation index](docs/README.md)
