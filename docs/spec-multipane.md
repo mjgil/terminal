@@ -91,6 +91,14 @@ Requirements:
   config). Scrolling never writes bytes to the PTY and never changes the pane’s
   grid/PTY size; resizing or clearing bounds the offset; exiting scrollback
   returns to the live tail.
+  *(Task 11: implemented in `apps/terminal/src/scrollback_view.rs`
+  (`ScrollbackView`: per-pane offset, `wheel`/`page_up`/`page_down`/
+  `scroll_up`/`scroll_down`/`scroll_home`/`scroll_end`, `on_typing`/
+  `on_output`/`on_resize` follow-tail rules, `indicator`, `viewport_window`,
+  `viewport_rows`; `ScrollEffect` is inert — zero PTY writes, zero resizes)
+  and `apps/terminal/src/scrollback_paint.rs` (`paint_scrollback` paints the
+  compact ring window and the scroll indicator); tests in
+  `apps/terminal/tests/scrollback_viewport.rs`.)*
 - **MP-9 Selection, copy/paste and OSC 52:** support cell/word/line selection
   with mouse drag (double-click word, triple-click line) and keyboard selection
   actions; copy selected plain text to system clipboard and primary selection

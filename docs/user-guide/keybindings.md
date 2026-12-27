@@ -28,6 +28,21 @@ DECCKM `?1` via `Terminal::arrow_key`), Home/End, Delete, PageUp/PageDown,
 and `Ctrl+A..Z`. DSR/CPR replies from the core are written back to the focused
 pane's PTY.
 
+## Scrollback (MP-8, task 11)
+
+| Action | Input | Effect |
+| --- | --- | --- |
+| Scroll up (older) | mouse wheel up over a pane | Move that pane's viewport offset up by `WHEEL_LINES` (3); no PTY write, no resize |
+| Scroll down (newer) | mouse wheel down over a pane | Move the viewport towards the live tail; reaching 0 resumes follow-tail |
+| Page up | `PageUp` while scrolled | Page back `PAGE_LINES` (12) rows (not sent to the PTY while scrolled) |
+| Page down | `PageDown` while scrolled | Page forward; reaching the tail resumes follow-tail |
+| Oldest line | `Ctrl+Shift+Home` | Jump to the oldest retained line |
+| Live tail | `Ctrl+Shift+End` or typing | Return the viewport to the live grid |
+| Scroll indicator | right edge of a scrolled pane | Accent thumb fraction = offset / retained lines |
+
+When the pane is scrolled, the pane rect paints the compact `ScrollbackRing`
+window at the per-pane offset instead of the live grid.
+
 ## Roadmap
 
 - `Cmd` equivalents on macOS, directional focus navigation (MP-4/§3.3),

@@ -33,6 +33,10 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/cli.rs               --help, --version, --check (headless smoke test)
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
+  src/scrollback_view.rs   per-pane scrollback viewport state (MP-8):
+                           independent offset, wheel/page/key scrolling,
+                           follow-tail rules, indicator, viewport window
+  src/scrollback_paint.rs  paints the compact ring window + scroll indicator
   src/pane_render.rs       tab bar, pane pixel rects from the layout tree,
                            focus border/accent, per-pane grid painting
                            from borrowed cells, title/cwd header

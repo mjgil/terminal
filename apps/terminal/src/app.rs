@@ -13,10 +13,12 @@ use eframe::egui;
 use terminal_core::{ArrowKey, Terminal};
 
 use terminal::pane_render::{
-    paint_pane, paint_tab_bar, pane_header, pane_rects, tab_rect, CellMetrics, TabItem,
-    TAB_BAR_HEIGHT,
+    paint_focus_border, paint_pane, paint_tab_bar, pane_header, pane_rects, tab_rect, CellMetrics,
+    TabItem, TAB_BAR_HEIGHT,
 };
 use terminal::pane_tree::{IdGen, PaneId, SplitAction, SplitAxis, TabTree};
+use terminal::scrollback_paint::paint_scrollback;
+use terminal::scrollback_view::ScrollbackView;
 use terminal::session_manager::SessionManager;
 
 const ROWS: usize = 24;
@@ -25,6 +27,29 @@ const COLS: usize = 80;
 struct PaneView {
     terminal: Terminal,
     session: usize,
+    scrollback: ScrollbackView,
+}
+
+impl PaneView {
+    fn new(terminal: Terminal, session: usize) -> Self {
+        Self {
+            terminal,
+            session,
+            scrollback: ScrollbackView::default(),
+        }
+    }
+
+    fn resize(&mut self, sessions: &mut SessionManager, rows: usize, cols: usize) {
+        if self.terminal.rows() == rows && self.terminal.cols() == cols {
+            return;
+        }
+        self.terminal.resize(rows, cols);
+        if let Some(pane) = sessions.pane_mut(self.session) {
+            pane.resize(rows as u16, cols as u16);
+        }
+        // MP-8: resizing bounds the viewport offset.
+        self.scrollback.on_resize(self.terminal.scrollback().len());
+    }
 }
 
 struct TabState {
@@ -51,13 +76,7 @@ impl TerminalApp {
             .spawn_pane(ROWS as u16, COLS as u16)
             .expect("failed to spawn shell in a PTY");
         let mut panes = BTreeMap::new();
-        panes.insert(
-            pane,
-            PaneView {
-                terminal: Terminal::new(ROWS, COLS),
-                session,
-            },
-        );
+        panes.insert(pane, PaneView::new(Terminal::new(ROWS, COLS), session));
         let tab = TabState {
             title: "shell".to_string(),
             tree: TabTree::new(pane),
@@ -84,6 +103,8 @@ impl TerminalApp {
                     .find(|view| view.session == session_index)
                 {
                     view.terminal.feed_bytes(&chunk);
+                    let ring_len = view.terminal.scrollback().len();
+                    view.scrollback.on_output(ring_len);
                     let replies = view.terminal.take_replies();
                     if !replies.is_empty() {
                         if let Some(pane) = self.sessions.pane_mut(session_index) {
@@ -106,13 +127,8 @@ impl TerminalApp {
             return;
         }
         if let Ok(session) = self.sessions.spawn_pane(ROWS as u16, COLS as u16) {
-            tab.panes.insert(
-                new_pane,
-                PaneView {
-                    terminal: Terminal::new(ROWS, COLS),
-                    session,
-                },
-            );
+            tab.panes
+                .insert(new_pane, PaneView::new(Terminal::new(ROWS, COLS), session));
         }
     }
 
@@ -145,13 +161,7 @@ impl TerminalApp {
         let pane = self.ids.next_pane();
         if let Ok(session) = self.sessions.spawn_pane(ROWS as u16, COLS as u16) {
             let mut panes = BTreeMap::new();
-            panes.insert(
-                pane,
-                PaneView {
-                    terminal: Terminal::new(ROWS, COLS),
-                    session,
-                },
-            );
+            panes.insert(pane, PaneView::new(Terminal::new(ROWS, COLS), session));
             self.tabs.push(TabState {
                 title: "shell".to_string(),
                 tree: TabTree::new(pane),
@@ -206,6 +216,7 @@ impl TerminalApp {
         let right = view.terminal.arrow_key(ArrowKey::Right).to_vec();
         let left = view.terminal.arrow_key(ArrowKey::Left).to_vec();
         let session_index = view.session;
+        let scrolled = !view.scrollback.is_following();
         let mut bytes = Vec::new();
         let mut action: Option<&'static str> = None;
         ctx.input(|input| {
@@ -225,8 +236,21 @@ impl TerminalApp {
                                 egui::Key::D => action = Some("right"),
                                 egui::Key::S => action = Some("down"),
                                 egui::Key::Tab => action = Some("next-tab"),
+                                egui::Key::Home => action = Some("scroll-home"),
+                                egui::Key::End => action = Some("scroll-end"),
                                 _ => {}
                             }
+                            continue;
+                        }
+                        // When the viewport is scrolled away from the live
+                        // tail, PageUp/PageDown page the scrollback view and
+                        // are not sent to the PTY (MP-8).
+                        if matches!(key, egui::Key::PageUp | egui::Key::PageDown) && scrolled {
+                            action = Some(if *key == egui::Key::PageUp {
+                                "page-up"
+                            } else {
+                                "page-down"
+                            });
                             continue;
                         }
                         if modifiers.ctrl && !modifiers.command && !modifiers.alt {
@@ -266,13 +290,71 @@ impl TerminalApp {
                     self.select_tab((self.active_tab + 1) % self.tabs.len());
                 }
             }
+            Some("page-up") => self.scroll_focused(true, terminal::scrollback_view::PAGE_LINES),
+            Some("page-down") => self.scroll_focused(false, terminal::scrollback_view::PAGE_LINES),
+            Some("scroll-home") => self.scroll_focused_to_end(true),
+            Some("scroll-end") => self.scroll_focused_to_end(false),
             _ => {}
         }
         if !bytes.is_empty() {
             if let Some(pane) = self.sessions.pane_mut(session_index) {
                 pane.write(&bytes);
             }
+            // Typing returns the viewport to the live tail (MP-8).
+            self.scroll_focused_on_typing();
         }
+    }
+
+    /// Return the focused pane's viewport to the live tail (typing).
+    pub fn scroll_focused_on_typing(&mut self) {
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            let focused = tab.tree.focused;
+            if let Some(view) = tab.panes.get_mut(&focused) {
+                view.scrollback.on_typing();
+            }
+        }
+    }
+
+    /// Scroll the focused pane up/down by `lines` (keyboard/wheel scroll
+    /// actions); never writes to the PTY or resizes the pane.
+    pub fn scroll_focused(&mut self, up: bool, lines: usize) {
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            let focused = tab.tree.focused;
+            if let Some(view) = tab.panes.get_mut(&focused) {
+                let total = view.terminal.scrollback().len();
+                if up {
+                    view.scrollback.scroll_up(lines, total);
+                } else {
+                    view.scrollback.scroll_down(lines, total);
+                }
+            }
+        }
+    }
+
+    /// Jump the focused pane's viewport to the oldest line (up) or the live
+    /// tail (down).
+    pub fn scroll_focused_to_end(&mut self, oldest: bool) {
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            let focused = tab.tree.focused;
+            if let Some(view) = tab.panes.get_mut(&focused) {
+                let total = view.terminal.scrollback().len();
+                if oldest {
+                    view.scrollback.scroll_home(total);
+                } else {
+                    view.scrollback.scroll_end();
+                }
+            }
+        }
+    }
+
+    /// Offset of the focused pane's scrollback viewport (0 = live tail).
+    #[allow(dead_code)]
+    pub fn focused_scroll_offset(&self) -> usize {
+        self.tabs
+            .get(self.active_tab)
+            .and_then(|tab| tab.panes.get(&tab.tree.focused))
+            .map(|view| view.scrollback.offset())
+            .unwrap_or(0)
     }
 
     /// Draw the tab bar and every pane of the active tab; returns the number
@@ -321,12 +403,7 @@ impl TerminalApp {
                 continue;
             };
             let (rows, cols) = self.metrics.grid_size(rect);
-            if rows != view.terminal.rows() || cols != view.terminal.cols() {
-                view.terminal.resize(rows, cols);
-                if let Some(session) = self.sessions.pane_mut(view.session) {
-                    session.resize(rows as u16, cols as u16);
-                }
-            }
+            view.resize(&mut self.sessions, rows, cols);
             let is_focused = pane_id == focused;
             let title = view.terminal.title().map(str::to_string);
             let index: usize = tab
@@ -336,14 +413,28 @@ impl TerminalApp {
                 .position(|pane| *pane == pane_id)
                 .unwrap_or(0);
             let header = pane_header(index, title.as_deref(), is_focused);
-            painted += paint_pane(
+            // When the pane is scrolled away from the live tail, paint the
+            // compact scrollback ring window instead of the live grid (MP-8).
+            let scrolled_rows = paint_scrollback(
                 ui.painter(),
                 rect,
-                &view.terminal,
+                view.terminal.scrollback(),
+                &view.scrollback,
                 self.metrics,
-                is_focused,
-                Some(&header),
             );
+            if scrolled_rows > 0 {
+                painted += scrolled_rows;
+                paint_focus_border_for_pane(ui.painter(), rect, is_focused);
+            } else {
+                painted += paint_pane(
+                    ui.painter(),
+                    rect,
+                    &view.terminal,
+                    self.metrics,
+                    is_focused,
+                    Some(&header),
+                );
+            }
             if too_small {
                 ui.painter().text(
                     rect.center(),
@@ -360,6 +451,14 @@ impl TerminalApp {
             );
             if response.clicked() {
                 clicked_pane = Some(pane_id);
+            }
+            // Wheel scrolling over the pane moves only the viewport state.
+            if response.hovered() {
+                let scroll = ui.ctx().input(|input| input.smooth_scroll_delta.y);
+                if scroll != 0.0 {
+                    view.scrollback
+                        .wheel(scroll, view.terminal.scrollback().len());
+                }
             }
         }
         if let Some(pane_id) = clicked_pane {
@@ -383,6 +482,10 @@ impl eframe::App for TerminalApp {
 
         ctx.request_repaint_after(Duration::from_millis(16));
     }
+}
+
+fn paint_focus_border_for_pane(painter: &egui::Painter, rect: egui::Rect, focused: bool) {
+    paint_focus_border(painter, rect, focused);
 }
 
 fn ctrl_byte(key: egui::Key) -> Option<u8> {
