@@ -654,6 +654,8 @@ removes DB + WAL/SHM (`terminal --clear-history --yes` in
 
 ## 12. Open questions
 
+*(Resolved in task 55: no helper subprocess in v1 (ADR-0002); retention defaults 50k entries / 8 MiB per pane / 128 MiB DB stay configurable; FTS5 external-content with LIKE fallback verified; search p95 20.88 ms at 50k rows.)*
+
 1. **Session scope:** tab (default) vs window for “current session”.
 2. **Output capture default:** now opted out (`store_output=false`); confirm
    users can enable per-profile/pane later.

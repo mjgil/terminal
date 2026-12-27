@@ -266,7 +266,7 @@ Each spec in `docs/spec-*.md` must contain, in order:
 | **D2 (done)** | security-privacy.md, accessibility.md, release-and-packaging.md, ADRs | beta hardening, packaging |
 | **D3 (done)** | user-guide/* (keybindings, layouts, history search, recipes) | public release |
 
-**Definition of done for D0:** all links resolve; specs carry requirement IDs and
+**Definition of done for D0 (all D0–D3 now delivered):** all links resolve; specs carry requirement IDs and
 explicit defaults for open choices; every memory rule cites the chat-log lesson
 it comes from; architecture roadmap points to the new specs.
 

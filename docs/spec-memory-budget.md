@@ -501,6 +501,13 @@ in the repository at [memory-lessons-from-chat-logs.md](memory-lessons-from-chat
 
 ## 9. Open questions
 
+*(Resolved in task 55: the optional history helper subprocess was not needed
+(ADR-0002/ADR-0003 — in-process writer thread with bounded WAL/cache measured
+sufficient); cgroup `memory.high`/`memory.max` polling via `/sys/fs/cgroup`
+is the Linux v1 signal with `/proc/meminfo` `MemAvailable` fallback; macOS
+uses the sampled physical-RSS watchdog labelled not an address-space bound;
+retention defaults remain configurable as specified.)*
+
 1. **Baseline RSS target**: measure first release build on macOS/Linux (B1);
    keep ≤ 80 MiB goal or adjust with evidence.
 2. **Per-pane thread model**: per-pane reader threads with 256–512 KiB stacks for

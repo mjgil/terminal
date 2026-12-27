@@ -168,6 +168,35 @@ PR CI runs the default commands without these variables (fast, non-flaky).
 | App/front-end/CLI/PTY | `apps/terminal/tests/*.rs` (`docs_links`, `workspace_graph`, `pane_tree`, `pane_render`, `scrollback_viewport`, `focus`, `selection`, `osc_bind`, `lifecycle`, `lifecycle_cycles`, `resize`, `broadcast`, `arrange`, `history_ui`, `history_nav`, `cli_layouts`, `cli_clear_history`, `cli_reference`, `layout_launch`, `save_layout_ui`, `memory`, `memory_cache`, `memory_pressure`, `memory_max`, `memory_render`, `memory_soak`, `session_manager`) | `cargo test --release -p terminal` |
 | Standard gate | — | the six commands above |
 
+## Final acceptance (task 55)
+
+`scripts/final-acceptance.sh` runs the full matrix on the current platform:
+gate commands (`fmt`, `clippy`, `test`, `cargo deny`, `reuse lint`,
+`check-docs`), `scripts/soak.sh fast`, `scripts/daily-driver.sh`,
+`scripts/verify-cli-docs.sh`, `scripts/verify-user-guide.sh`, and a
+disposable-prefix install → config reset → history reset → uninstall flow.
+
+Recorded run (Linux aarch64 release, 2026-12-26):
+
+- gate: fmt/clippy green; workspace tests green; `bans ok, licenses ok,
+  sources ok`; `reuse lint` compliant (REUSE 3.3); `check-docs: 27 files, links
+  OK`.
+- soak fast: ok; CLI docs verification: `verify-cli-docs: all checks passed`;
+  user guide verification: `verify-user-guide: all examples passed`.
+- disposable install/uninstall: `install ok`, `config reset ok`, `history
+  reset ok`, `uninstall ok`.
+- `scripts/daily-driver.sh`: fast automated subset green; the four manual apps
+  (`vim`, `htop`, `tmux`, `less`) report SKIP because the CI sandbox has none
+  of them installed.
+
+Not runnable in this sandbox (recorded honestly for a workstation run):
+macOS acceptance lane (VoiceOver/AT-SPI2 tree checks, `install-apps.sh`
+bundle/notarization), real `vim`/`htop`/`tmux`/`less` manual observations,
+4-hour soak (`TERMINAL_SOAK_4H=1`), the 1M-line/100k-command history workload
+(`TERMINAL_HISTORY_LONG=1`), and disposable-host `--memory-max` cgroup
+enforcement. The procedures for each are documented in this file and
+`docs/release-and-packaging.md`.
+
 ## Recorded baselines and thresholds
 
 Pinned-runner policy: RSS/latency baselines are recorded on one pinned
