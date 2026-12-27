@@ -1,7 +1,7 @@
 # Spec: per-pane and global history index
 
 Status: **Draft** (accepted direction) · Last updated: 2026-12-26 (review revision)  
-Related: [Multi-pane](spec-multipane.md) · [Memory budget](spec-memory-budget.md) · [Security and privacy](security-privacy.md) ·
+Related: [Multi-pane](spec-multipane.md) · [Memory budget](spec-memory-budget.md) · [Security and privacy](security-privacy.md) · · [ADR-0002-history-storage.md](decisions/ADR-0002-history-storage.md)
 [Layouts and profiles](spec-layouts-and-profiles.md) · [Architecture](architecture.md) ·
 [Memory lessons from chat logs](memory-lessons-from-chat-logs.md)
 

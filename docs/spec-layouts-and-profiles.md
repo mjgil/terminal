@@ -1,7 +1,7 @@
 # Spec: saved layouts, tab sets, profiles and starting locations
 
 Status: **Draft** (accepted direction) · Last updated: 2026-12-26  
-Related: [Multi-pane](spec-multipane.md) · [History index](spec-history-index.md) ·
+Related: [Multi-pane](spec-multipane.md) · [History index](spec-history-index.md) · · [ADR-0001-pane-tree-model.md](decisions/ADR-0001-pane-tree-model.md)
 [Memory budget](spec-memory-budget.md) · [Architecture](architecture.md)
 
 ---

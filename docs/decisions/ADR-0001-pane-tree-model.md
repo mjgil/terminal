@@ -1,6 +1,6 @@
 # ADR-0001: Pane tree model, split axis mapping and minimum-size layout
 
-Status: **Draft** (accepted direction; finalized in task 52) · Last updated: 2026-12-26  
+Status: **Accepted** (reviewed and finalized in task 52) · Last updated: 2026-12-26  
 Related: [multipane spec](../spec-multipane.md) (MP-1, MP-3, MP-4, MP-5) ·
 [architecture](../architecture.md)
 
@@ -53,3 +53,22 @@ oscillate on tiny containers and must keep structural rects ≥1×1.
   ratios match the layout schema and keep collapse trivial.
 - Storing absolute pixel sizes per leaf — rejected: breaks on window resize
   and complicates layouts.toml.
+
+## Requirement and test traceability
+
+| Requirement | Implementation | Tests |
+| --- | --- | --- |
+| MP-1 (stable ids, no reuse) | `apps/terminal/src/pane_tree.rs` `PaneId`/`IdGen` | `apps/terminal/tests/pane_tree.rs` (`ids_are_monotonic_and_never_reused`) |
+| MP-3 (binary tree, min-size layout, deterministic shrinking) | `Node`, `allocate_extent`, `layout`, `MIN_PANE_COLS=20`, `MIN_PANE_ROWS=3` | `pane_tree.rs` (`allocate_extent_*`, `layout_*`, `randomized_trees_shrinking_containers_are_deterministic_and_valid`) |
+| MP-4 (focus rules) | `TabTree::split_focused`/`focus`/`close`/`nearest_sibling` | `pane_tree.rs` (`closing_focused_pane_moves_focus_to_nearest_sibling`, `closing_the_last_pane_closes_the_tab`) |
+| MP-5 (grid size from rect) | `pane_render.rs::CellMetrics::grid_size` | `apps/terminal/tests/pane_render.rs` (`cell_placement_follows_metrics_and_grid_size_matches_rect`) |
+| Split axis mapping / TOML spelling | `SplitAxis::{from_action, as_str, parse}` | `pane_tree.rs` (`split_axis_maps_actions_and_round_trips_toml_spelling`) |
+
+## Review sign-off (task 52)
+
+Reviewed against the implemented interfaces and tests above on 2026-12-26:
+interfaces match the decision (binary splits, clamped ratios, deficit/excess
+redistribution, clamp-only curves, `too_small` flags, no id reuse), the
+rendered layout/zoom/min-size work in tasks 10/16 uses these interfaces, and
+the relative links resolve via `bash scripts/check-docs.sh`. No open
+contradictions with the measured baselines in `docs/testing-and-benchmarks.md`.

@@ -218,6 +218,12 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   (`.github/workflows/ci.yml`). Release audits regenerate
   [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
+## Architecture decision records
+
+- [ADR-0001: Pane tree model, split axis mapping and minimum-size layout](decisions/ADR-0001-pane-tree-model.md)
+- [ADR-0002: History storage, ordering, dedup and FTS schema](decisions/ADR-0002-history-storage.md)
+- [ADR-0003: Memory budgets, pressure policy and launcher hard cap](decisions/ADR-0003-memory-pressure-policy.md)
+
 ## Roadmap
 
 Documentation for the next slices is specified in [docs/README.md](README.md):

@@ -34,6 +34,13 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 
 ## 2. Current documentation inventory (2026-12-26)
 
+*(Task 52 status: ADR-0001 reviewed and set to Accepted with requirement/test
+traceability + sign-off; ADR-0002 (history storage/ordering/dedup/FTS) and
+ADR-0003 (memory budgets/pressure policy/launcher) written and Accepted with
+context, decision, consequences, alternatives, measured baselines, traceability
+tables and sign-off; linked from `docs/architecture.md` and the specs; verified
+by `apps/terminal/tests/adr_docs.rs`.)*
+
 *(Task 51 status: `docs/release-and-packaging.md` written (release-only gate,
 dependency/license checklist, SBOM generation `scripts/generate-sbom.sh` ->
 `docs/sbom.json` (416 packages), macOS bundle/signing/notarization flow, Linux

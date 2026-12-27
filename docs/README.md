@@ -29,7 +29,7 @@
 - [Security and privacy](security-privacy.md) — threat model, local-only history, default-off output capture, file modes, redaction, clear/export, OSC 52/OSC 8 policy, `--memory-max` isolation, log hygiene, socket/control-plane future boundaries, review checklist.
 - [Testing and benchmarks](testing-and-benchmarks.md) — standard gate, suite map, soak/cycle commands, environment variables, baselines/thresholds, CI jobs, seed-control procedure, MEM-12 ship LTO note, failure reproduction/rollback evidence, search/render/memory baselines, daily-driver checklist (verified by `tests/testing_docs.rs`).
 - [User guide](user-guide/layouts.md) — layouts, keybindings, history search, recipes.
-- [ADR-0001 pane tree model](decisions/ADR-0001-pane-tree-model.md).
+- ADRs: [ADR-0001 pane tree model](decisions/ADR-0001-pane-tree-model.md), [ADR-0002 history storage](decisions/ADR-0002-history-storage.md), [ADR-0003 memory pressure policy](decisions/ADR-0003-memory-pressure-policy.md).
 
 ## Planned documents
 
