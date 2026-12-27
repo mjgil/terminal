@@ -165,6 +165,15 @@ tests in `crates/terminal-history/tests/capture.rs`.)*
 
 ## 4. Ordering rules (normative)
 
+*(Task 24 status: `crates/terminal-history/src/ordering.rs` — `run_query`
+executes separate per-tier, index-friendly queries for `PaneGrouped`
+(HIST-7), `ScopeFlat` (HIST-8) and `GlobalRecency` (HIST-11), with FTS5
+`MATCH` variants and a `LIKE ... ESCAPE` fallback (`partial = true`), stable
+`(ts_utc, id)` cursors (`Cursor`/`Tier` with an optional group pane), and
+per-tier `LIMIT`; tests in `crates/terminal-history/tests/ordering.rs`
+include the HIST-7/HIST-8 fixture difference and `EXPLAIN QUERY PLAN` index
+assertions.)*
+
 The default ranking implements *pane first for the current session, then the
 most recent overall*. There are **two distinct orderings**; they are not
 equivalent and both are defined precisely.

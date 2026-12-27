@@ -19,6 +19,7 @@ mod capture;
 mod config;
 mod entry;
 mod error;
+mod ordering;
 mod output;
 mod query;
 mod retention;
@@ -34,6 +35,7 @@ pub use capture::{
 pub use config::HistoryConfig;
 pub use entry::{EntryKind, HistoryEntry};
 pub use error::HistoryError;
+pub use ordering::{count_entries, fts_query, latest_entry_id, run_query, Cursor, Tier};
 pub use output::{
     output_entry, prepare_output, should_coalesce, write_entry, InsertOutcome, NewEntry,
     OutputCapture,

@@ -27,6 +27,14 @@ bash scripts/check-docs.sh
 | Bounded queue / flood isolation | `cargo test --release -p terminal --test session_manager` | Queue cap, 64 KiB/frame drain, a `yes` flood does not starve an echo pane, 100 open/close cycles |
 | Scrollback byte accounting | `cargo test --release -p terminal-core --test scrollback` | 2 MiB byte cap binds before the 5000-line ceiling, eviction order, oversized drop, viewport clamp, `Cell` size ≤ 32 B |
 
+## Query-plan checks (task 24)
+
+`crates/terminal-history/tests/ordering.rs` runs `EXPLAIN QUERY PLAN` for the
+tier-0 pane query, the session+pane group query, the other-sessions tier and
+the global ordering; each plan must name an expected index
+(`idx_entries_pane_ts`, `idx_entries_session_pane_ts` or `idx_entries_ts`)
+and never do an unindexed full scan of `history_entries`.
+
 ## Recorded baselines
 
 - 2026-12-26 (Linux, release profile): `lifecycle_cycles` with

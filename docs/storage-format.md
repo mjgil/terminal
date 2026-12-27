@@ -83,6 +83,17 @@ and `shutdown()` joins within `SHUTDOWN_FLUSH_MS` (500 ms). A disk-full or
 read-only SQLite error calls `note_disk_full()`: indexing stops, one
 `disk_full_warnings` is recorded and the remaining queue is dropped.
 
+## Query/index semantics (task 24)
+
+`run_query` uses the indexes exactly as ordered tuples:
+`idx_entries_pane_ts(pane_id, ts_utc DESC, id DESC)` for tier 0,
+`idx_entries_pane_ts`/`idx_entries_session_pane_ts` for tier 1 group entry
+fetches, and `idx_entries_ts(ts_utc DESC, id DESC)` for tier 2/global.
+Cursors encode `tier:ts_utc|id[|pane]`; FTS queries go through
+`history_fts MATCH` (quoted terms) with a `LIKE` fallback marked `partial`.
+`EXPLAIN QUERY PLAN` assertions in `crates/terminal-history/tests/ordering.rs`
+confirm index use and no full table scan for the ordered tiers.
+
 ## Tests
 
 `crates/terminal-history/tests/store_schema.rs`: pragmas/migrations, FTS
