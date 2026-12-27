@@ -63,6 +63,9 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
   src/arrange.rs           pane swap in the tree, tab reorder, v1.1 move note
+  src/pressure.rs          memory pressure monitor: meminfo/cgroup signals,
+                           level evaluation, single transition events,
+                           lazy restore, status line, log-safe formatting
   src/cache.rs             byte-budgeted LRU caches, admission refusal,
                            MEM-11 eviction order, pressure ladder actions,
                            live registry protection, thread budget

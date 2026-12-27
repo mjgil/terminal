@@ -44,6 +44,13 @@ and `apps/terminal/src/osc_bind.rs` (`classify_uri`, `may_open_uri`,
   characters (`sanitize_title`); a user-pinned title overrides OSC titles
   (`TitleBinding::pin`/`unpin`).
 
+## Log hygiene for memory pressure (task 39)
+
+Pressure transition logs (`apps/terminal/src/pressure.rs::format_transition`)
+contain only level names (`normal`/`elevated`/`high`/`critical`), action kinds
+and the `lazy_restore` flag — never command or output text, and never secrets.
+The `--memory-report` output is counts/bytes only.
+
 ## History privacy and log hygiene (task 27)
 
 - **Permissions:** the history database file is `0600` and its directory

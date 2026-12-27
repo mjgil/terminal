@@ -19,6 +19,7 @@ pub mod memory;
 pub mod osc_bind;
 pub mod pane_render;
 pub mod pane_tree;
+pub mod pressure;
 pub mod resize;
 pub mod save_layout_ui;
 pub mod scrollback_paint;

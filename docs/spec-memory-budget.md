@@ -255,6 +255,19 @@ stack budget; the conjunctive B12 admission is `layout_launch::admit_panes`
 (verified at both the pane cap and the budget reserve). Tests in
 `apps/terminal/tests/memory_cache.rs`.)*
 
+*(Task 39 status: `apps/terminal/src/pressure.rs` — allocation-light signal
+parsing (`parse_meminfo_mem_available`/`parse_meminfo_total`,
+`parse_cgroup_value` incl. `max`, `sample_from_fixtures`), `evaluate` (Critical
+when cgroup `memory.max` or the hard cap is reached; High when cgroup ≥
+`memory.high` or `MemAvailable < max(512 MiB, 10 % RAM)`; Elevated when the
+B11 soft budget is crossed; else Normal), `PressureMonitor::update` emitting a
+single `LevelEvent` per level change with the §5.2 ladder actions and
+`lazy_restore` on Normal (MEM-13), `status_line` for MEM-14,
+`format_transition` logs (levels/actions only — no history text),
+`critical_is_non_destructive` (default `oom_action = degrade`), and
+`read_live_sample` from `/proc/meminfo` + cgroup v2 files; tests in
+`apps/terminal/tests/memory_pressure.rs`.)*
+
 ### 5.1 Pressure signals
 
 - **Linux**: `MemAvailable` from `/proc/meminfo`; cgroup v2 `memory.current` /
