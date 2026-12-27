@@ -18,6 +18,8 @@ crates/terminal-history    SQLite WAL/FTS5 history store, no UI, no PTY
   src/retention.rs         retention/pruning: per-pane caps, global DB cap,
                            10k-row chunks, FK-safe delete order, age prune,
                            RetentionStats counters
+  src/maintenance.rs       WAL checkpoint threshold, batched backfill with
+                           checkpoints, PRAGMA shrink_memory release
   src/writer.rs            bounded writer queue (B5), batched transactions,
                            shutdown flush, disk-full handling, writer thread
   src/search.rs            FTS5 query sanitization, LIKE fallback pattern,

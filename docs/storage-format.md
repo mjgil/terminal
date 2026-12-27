@@ -133,6 +133,21 @@ directory `0700`; a failed write leaves the original unchanged and no temp
 files behind. Other layouts in the file are preserved. Command provenance is
 preserved only from layout-origin commands and only when opted in.
 
+## WAL, checkpoint and maintenance (task 42)
+
+`crates/terminal-history/src/maintenance.rs`: `wal_size_bytes`,
+`checkpoint_truncate` (`PRAGMA wal_checkpoint(TRUNCATE)`, returns before/after
+WAL size), `release_memory` (`PRAGMA shrink_memory`),
+`periodic_maintenance` (truncate + release only when the WAL reaches
+`WAL_CHECKPOINT_THRESHOLD_BYTES = 2 MiB`), and `backfill_batched` (transactions
+of `batch_entries` rows with a checkpoint between batches when the WAL
+threshold is reached, reporting `BackfillStats { inserted, coalesced, batches,
+checkpoints, peak_wal_bytes }`). The history writer thread runs
+`periodic_maintenance` after every batch. All DB work stays on the writer
+thread; no helper subprocess was needed (measured RSS settles after the crawl
+and stays flat while idle — see task 42 evidence in
+[docs/spec-memory-budget.md](spec-memory-budget.md)).
+
 ## Tests
 
 `crates/terminal-history/tests/store_schema.rs`: pragmas/migrations, FTS

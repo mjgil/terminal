@@ -81,6 +81,16 @@ documenting `Cell` size and a test asserting the 2 MiB cap trips before an
 unbounded line count. The displayed grid remains a dense `Cell` grid sized to
 the viewport only.
 
+**B7/MEM-8 SQLite discipline note (task 42):** `crates/terminal-history/src/maintenance.rs`
+bounds the WAL with periodic `PRAGMA wal_checkpoint(TRUNCATE)` at a 2 MiB
+threshold and `PRAGMA shrink_memory` release; batched backfill runs a
+checkpoint between chunks (`BackfillStats::peak_wal_bytes` bounded near the
+threshold); the writer thread runs `periodic_maintenance` after every batch.
+Measured evidence (`tests/maintenance.rs`): 20k rows backfilled in 256-row
+batches, WAL truncated, RSS after crawl 16,744,448 B == idle 16,744,448 B (no
+idle regrowth); `TERMINAL_HISTORY_LONG=1` widens to 200k rows. All DB work is
+on the writer thread; no history helper subprocess is required in v1.
+
 **B12 admission note (task 35):** `apps/terminal/src/layout_launch.rs`
 `admit_panes` refuses a layout when `panes > layout.max_panes` (64) OR when the
 remaining B11 soft budget is less than `panes × PER_PANE_RESERVE_BYTES` (4 MiB

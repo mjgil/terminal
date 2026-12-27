@@ -19,6 +19,7 @@ mod capture;
 mod config;
 mod entry;
 mod error;
+mod maintenance;
 mod ordering;
 mod output;
 mod privacy;
@@ -37,6 +38,10 @@ pub use capture::{
 pub use config::HistoryConfig;
 pub use entry::{EntryKind, HistoryEntry};
 pub use error::HistoryError;
+pub use maintenance::{
+    backfill_batched, checkpoint_truncate, periodic_maintenance, release_memory, wal_size_bytes,
+    BackfillStats, MaintenanceReport, WAL_CHECKPOINT_THRESHOLD_BYTES,
+};
 pub use ordering::{count_entries, fts_query, latest_entry_id, run_query, Cursor, Tier};
 pub use output::{
     output_entry, prepare_output, should_coalesce, write_entry, InsertOutcome, NewEntry,

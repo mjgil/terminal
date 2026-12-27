@@ -280,6 +280,7 @@ impl HistoryWriter {
     /// the app can enqueue into without blocking.
     pub fn spawn(store: HistoryStore) -> (Self, Arc<WriterQueue>) {
         let config = store.config().clone();
+        let db_path = store.path().to_path_buf();
         let queue = Arc::new(WriterQueue::new(
             config.queue_max_bytes,
             config.queue_max_entries,
@@ -290,7 +291,7 @@ impl HistoryWriter {
         let handle = std::thread::Builder::new()
             .name("history-writer".to_string())
             .stack_size(512 * 1024)
-            .spawn(move || run_writer(store, writer_queue, config))
+            .spawn(move || run_writer(store, writer_queue, config, db_path))
             .expect("spawn history writer");
         let writer = Self {
             queue: Arc::clone(&queue),
@@ -343,7 +344,12 @@ impl HistoryWriter {
     }
 }
 
-fn run_writer(store: HistoryStore, queue: Arc<WriterQueue>, config: HistoryConfig) {
+fn run_writer(
+    store: HistoryStore,
+    queue: Arc<WriterQueue>,
+    config: HistoryConfig,
+    db_path: std::path::PathBuf,
+) {
     let mut last_by_pane: std::collections::HashMap<
         String,
         (i64, crate::EntryKind, [u8; 32], i64),
@@ -394,6 +400,13 @@ fn run_writer(store: HistoryStore, queue: Arc<WriterQueue>, config: HistoryConfi
             counters.coalesced += coalesced;
             counters.batches += 1;
         }
+        // Periodic maintenance: keep the WAL bounded between batches and
+        // release SQLite memory after checkpointing (B7/MEM-8, task 42).
+        let _ = crate::maintenance::periodic_maintenance(
+            store.connection(),
+            &db_path,
+            crate::maintenance::WAL_CHECKPOINT_THRESHOLD_BYTES,
+        );
         if disk_full {
             queue.note_disk_full();
         }
