@@ -65,6 +65,8 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
                            paste framing, OSC 0/2 title binding + pin,
                            OSC 8 policy (allowlist/credentials), OSC 133
                            prompt hook, OSC 52 policy
+  src/history_nav.rs       history preview actions (copy/insert/jump/send),
+                           gated per-pane Up/Down navigation
   src/history_ui.rs        history picker overlay state: sections, scope
                            toggle, truncation/highlighting, keyboard nav
   src/focus.rs             focus hit-testing, directional/cycle navigation,

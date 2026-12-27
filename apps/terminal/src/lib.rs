@@ -8,6 +8,7 @@ pub mod arrange;
 pub mod broadcast;
 pub mod cli;
 pub mod focus;
+pub mod history_nav;
 pub mod history_ui;
 pub mod lifecycle;
 pub mod osc_bind;

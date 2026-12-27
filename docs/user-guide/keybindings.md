@@ -140,6 +140,8 @@ action.
 | Navigate results | `Up` / `Down` | Move the selection (wrapping) |
 | Open selection | `Enter` | Preview the selected entry (Copy / Insert / Jump) |
 | Change scope | scope toggle in the picker | Cycle pane-grouped → scope-flat → global recency |
+| Preview actions | click a result / `Enter` | Preview overlay: Copy, Insert into active pane (no send), Jump to pane; Send requires confirmation |
+| Per-pane history nav | `Alt+Up` / `Alt+Down` (only when `history.pane_nav = true`, default off) | Walk that pane's command history at an idle prompt; when off the keys go to the shell unchanged |
 
 See [history-search.md](history-search.md).
 

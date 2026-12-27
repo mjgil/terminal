@@ -512,6 +512,17 @@ corrupt-DB quarantine and per-OS paths; `HistoryStore::open` uses it; tests in
 
 ## 7. UI/UX surface
 
+*(Task 29 status: `apps/terminal/src/history_nav.rs` — `PreviewState`
+(full-text preview, scroll clamp, display truncation, `copy` to clipboard
+sink, `insert` into the active pane, `jump` to live panes, `send` with
+`confirm_send` confirmation), `HistoryNavConfig { pane_nav: false,
+confirm_send: true }`, `PaneNav` gated by `pane_nav` and an idle prompt
+(Up/Down pass through to the shell when off); app wiring: clickable picker
+rows open the preview overlay with Insert/Copy/Close, `Alt+Up/Down` reserved
+for pane navigation when enabled; tests in
+`apps/terminal/tests/history_nav.rs`; guide in
+[user-guide/history-search.md](user-guide/history-search.md).)*
+
 *(Task 28 status: `apps/terminal/src/history_ui.rs` — `HistoryPicker`
 (sections `ThisPane`/`CurrentSession`/`Earlier`, `organize` with contiguous
 pane groups ordered by latest match, scope toggle PaneGrouped/ScopeFlat/

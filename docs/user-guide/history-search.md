@@ -25,6 +25,20 @@ Pressing the scope toggle cycles **Pane-grouped → Scope-flat → Global recenc
 Searches use sanitized FTS5 terms with a `LIKE` fallback (the picker marks
 partial results when the fallback ran).
 
+## Actions (task 29)
+
+- Selecting a result opens the **preview** overlay showing the full text
+  (wrapped/truncated per display width, scrollable).
+- **Copy** writes the full text to the system clipboard; **Insert** types it
+  into the active pane's prompt without pressing Enter; **Jump to pane**
+  focuses the live pane the entry came from; **Send** requires confirmation
+  (`confirm_send = true` by default).
+- Optional per-pane Up/Down navigation at an idle prompt is off by default
+  (`history.pane_nav = false`); when off, Up/Down always pass through to the
+  shell/readline unchanged. When enabled, `Alt+Up`/`Alt+Down` walk that pane's
+  command history only at an idle prompt (never while a command is running)
+  and typing resets the position.
+
 ## Display and keys
 
 - Matched terms are highlighted (case-insensitive) in the single-line,

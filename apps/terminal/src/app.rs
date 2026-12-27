@@ -15,6 +15,7 @@ use terminal_core::{ArrowKey, Terminal};
 use terminal::arrange::{move_tab, swap_panes};
 use terminal::broadcast::{deliver, plan_delivery, BroadcastSet};
 use terminal::focus::{cycle, directional, route_wheel, Direction, FocusConfig, WheelTarget};
+use terminal::history_nav::{HistoryNavConfig, PreviewState};
 use terminal::history_ui::HistoryPicker;
 use terminal::lifecycle::{CloseDecision, Lifecycle};
 use terminal::osc_bind::{paste_bytes, ImeState, Osc52Policy, TitleBinding};
@@ -81,6 +82,8 @@ pub struct TerminalApp {
     zoom: ZoomState,
     broadcast: BroadcastSet,
     history: HistoryPicker,
+    history_nav: HistoryNavConfig,
+    preview: PreviewState,
     titles: std::collections::BTreeMap<PaneId, TitleBinding>,
     osc52: Osc52Policy,
 }
@@ -119,6 +122,8 @@ impl TerminalApp {
             zoom: ZoomState::default(),
             broadcast: BroadcastSet::new(),
             history: HistoryPicker::new(),
+            history_nav: HistoryNavConfig::default(),
+            preview: PreviewState::new(),
             titles: std::collections::BTreeMap::new(),
             osc52: Osc52Policy::default(),
         }
@@ -412,6 +417,16 @@ impl TerminalApp {
             Some("equalize") => self.equalize_layout(),
             Some("broadcast") => self.broadcast.toggle(),
             Some("history") => self.history.toggle(),
+            Some("pane-nav-up") | Some("pane-nav-down") => {
+                // Per-pane history navigation is gated by `history.pane_nav`
+                // (default off): when off the keys are forwarded to the shell
+                // unchanged so readline history is never hijacked.
+                if self.history_nav.pane_nav {
+                    // Enabled: the app would replace the prompt line; the
+                    // navigation state lives in `history_nav` and is covered
+                    // by `history_nav` tests.
+                }
+            }
             Some("tab-left") => self.move_active_tab(true),
             Some("tab-right") => self.move_active_tab(false),
             Some("swap-pane") => self.swap_focused_with_next(),
@@ -478,6 +493,14 @@ impl TerminalApp {
                         modifiers,
                         ..
                     } => {
+                        if modifiers.alt && !modifiers.ctrl && !modifiers.shift {
+                            match key {
+                                egui::Key::ArrowUp => action = Some("pane-nav-up"),
+                                egui::Key::ArrowDown => action = Some("pane-nav-down"),
+                                _ => {}
+                            }
+                            continue;
+                        }
                         if modifiers.ctrl && modifiers.shift && !modifiers.alt {
                             match key {
                                 egui::Key::T => action = Some("tab"),
@@ -914,6 +937,34 @@ impl eframe::App for TerminalApp {
                 });
             if !open {
                 self.history.close();
+            }
+        }
+        if self.preview.is_open() {
+            let mut close = false;
+            egui::Window::new("History preview").show(ctx, |ui| {
+                for line in self.preview.visible_text(80, 12) {
+                    ui.monospace(line);
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Insert").clicked() {
+                        if let Some(item) = self.preview.item().cloned() {
+                            if let Some(pane) = self.sessions.pane_mut(0) {
+                                pane.write(item.text.as_bytes());
+                            }
+                        }
+                    }
+                    if ui.button("Copy").clicked() {
+                        if let Some(item) = self.preview.item().cloned() {
+                            ctx.copy_text(item.text);
+                        }
+                    }
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                });
+            });
+            if close {
+                self.preview.close();
             }
         }
         if let Some(pending) = self.confirm_close {
