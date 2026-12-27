@@ -39,7 +39,9 @@ fn main() -> eframe::Result<()> {
         } => {
             std::process::exit(cli::run_layout_cli(verb, layouts_file, usage_error));
         }
-        cli::Mode::Run => {}
+        cli::Mode::Run {
+            strict_start_locations: _,
+        } => {}
     }
 
     let native_options = eframe::NativeOptions {

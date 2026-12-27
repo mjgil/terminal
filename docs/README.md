@@ -19,6 +19,16 @@
 - [Memory lessons from chat logs](memory-lessons-from-chat-logs.md) — durable summary of the chat-derived memory rules applied.
 - [Task list (2026-12-26 revision 2)](task-list-2026-12-26-r2.md) — updated implementation breakdown (supersedes the initial 38-task list).
 
+## Reference and guides
+
+- [CLI reference](cli-reference.md) — every flag, exit code, environment variable, conflicts and examples (verified against the release binary, task 45).
+- [Config reference](config-reference.md) — `layouts.toml` and `terminal.toml` fields, save options, starting-location semantics.
+- [Storage format](storage-format.md) — history SQLite schema/pragmas/recovery, layouts.toml atomic save, retention.
+- [Security and privacy](security-privacy.md) — OSC 8 policy, clipboard, history privacy, log hygiene.
+- [Testing and benchmarks](testing-and-benchmarks.md) — gate, soak/cycle commands, baselines, search benchmark, daily-driver checklist.
+- [User guide](user-guide/layouts.md) — layouts, keybindings, history search, recipes.
+- [ADR-0001 pane tree model](decisions/ADR-0001-pane-tree-model.md).
+
 ## Planned documents
 
 See [documentation-plan.md](documentation-plan.md#planned-documents) for the backlog:

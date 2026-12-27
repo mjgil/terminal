@@ -117,6 +117,7 @@ pub fn parse_layout_args(args: &[String]) -> Result<Option<ParsedCli>, String> {
                             | "--version"
                             | "--memory-report"
                             | "--memory-max"
+                            | "--strict-start-locations"
                             | "--json"
                     )
                 {

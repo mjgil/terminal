@@ -34,6 +34,16 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 
 ## 2. Current documentation inventory (2026-12-26)
 
+*(Task 45 status: `docs/cli-reference.md` written and verified against the
+release binary via `scripts/verify-cli-docs.sh` and
+`apps/terminal/tests/cli_reference.rs`; `docs/README.md` links the reference
+and guide set; `README.md` usage points at the CLI reference; maintenance
+triggers below include any new CLI flag, `--help` text change or exit code —
+update `docs/cli-reference.md`, `scripts/verify-cli-docs.sh` and the
+`cli_reference` test together. Other delivered reference docs in the same
+pass: `config-reference.md`, `storage-format.md`, `security-privacy.md`,
+`testing-and-benchmarks.md`, `docs/user-guide/{layouts,keybindings,history-search,recipes}.md`.)*
+
 | Document | Audience | Purpose | Status | Gaps / next update |
 | --- | --- | --- | --- | --- |
 | [README.md](../README.md) | users, contributors | overview, install, usage, env | Current | add links to specs/user guide when panes/layouts/history ship; document new CLI flags and config file |

@@ -6,7 +6,11 @@
 use terminal_core::Terminal;
 
 pub enum Mode {
-    Run,
+    Run {
+        /// `--strict-start-locations`: abort the whole layout launch when a
+        /// starting location is missing (LAY-3).
+        strict_start_locations: bool,
+    },
     Help,
     Version,
     Check,
@@ -62,7 +66,15 @@ pub fn parse(args: impl Iterator<Item = String>) -> Mode {
             };
         }
     }
-    let mut mode = Mode::Run;
+    let mut strict_start_locations = false;
+    for arg in &list {
+        if arg == "--strict-start-locations" {
+            strict_start_locations = true;
+        }
+    }
+    let mut mode = Mode::Run {
+        strict_start_locations,
+    };
     let mut clear = false;
     let mut confirmed = false;
     let mut memory_report = false;
@@ -71,7 +83,9 @@ pub fn parse(args: impl Iterator<Item = String>) -> Mode {
     let mut index = 0;
     while index < list.len() {
         match list[index].as_str() {
-            "--check" => mode = Mode::Check,
+            "--check" => {
+                mode = Mode::Check;
+            }
             "--clear-history" => clear = true,
             "--yes" => confirmed = true,
             "--memory-report" => memory_report = true,
@@ -134,6 +148,8 @@ LAYOUTS:
                                    MemoryMax=SIZE (Linux; requires a systemd
                                    user manager + cgroup v2 memory delegation
                                    + session bus; refused otherwise)
+        --strict-start-locations   Abort a layout launch if any start_location
+                                   is missing (LAY-3)
 
 ENVIRONMENT:
     SHELL            Shell to spawn (default: /bin/sh)

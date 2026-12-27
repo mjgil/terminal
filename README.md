@@ -59,6 +59,14 @@ cargo test --release --workspace
 | Run a headless core smoke check | `terminal --check` |
 | Print version | `terminal --version` |
 | Print help | `terminal --help` |
+| Launch a saved layout | `terminal --layout NAME` (or `--tabs`/`--multipane`) |
+| List saved layouts | `terminal --list-layouts` |
+| Show one layout TOML | `terminal --show-layout NAME` |
+| Memory report | `terminal --memory-report [--json]` |
+| Clear local history | `terminal --clear-history --yes` |
+| Optional hard cap | `terminal --memory-max 512M` (Linux systemd user scope) |
+
+Full flag, exit-code and environment reference: [docs/cli-reference.md](docs/cli-reference.md).
 
 ### Environment
 
