@@ -33,6 +33,9 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/cli.rs               --help, --version, --check (headless smoke test)
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
+  src/pane_tree.rs         PaneId/SessionId, binary split tree, SplitAxis
+                           action mapping, minimum-size-aware layout,
+                           split/close/focus rules (ADR-0001)
   src/session_manager.rs   bounded per-pane queues (B4: 256 KiB queued,
                            64 KiB/frame drain, blocking reader backpressure),
                            round-robin SessionManager drain, 512 KiB reader

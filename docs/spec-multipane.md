@@ -59,7 +59,9 @@ Requirements:
 
 - **MP-1** Stable IDs: every pane has an opaque `PaneId` (monotonic/UUID) that
   persists for its lifetime and is recorded in history entries; closing a pane
-  retires the ID and never reuses it in the same process.
+  retires the ID and never reuses it in the same process. *(Task 9:
+  `apps/terminal/src/pane_tree.rs` `PaneId`/`IdGen`; see
+  [ADR-0001](decisions/ADR-0001-pane-tree-model.md).)*
 - **MP-2** One PTY per pane; no two panes share a PTY, session, reader channel
   or input target.
 - **MP-3** Every tab has exactly one root node; every split has exactly two
