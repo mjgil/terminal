@@ -5,6 +5,7 @@
 //! the bounded session manager and pane helpers directly.
 
 pub mod focus;
+pub mod lifecycle;
 pub mod osc_bind;
 pub mod pane_render;
 pub mod pane_tree;

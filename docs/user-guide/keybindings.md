@@ -81,6 +81,22 @@ Keyboard input is always routed only to the focused pane.
 | Paste | paste event | Insert into the focused pane; bracketed-paste framed when `?2004` is active |
 | Clear selection | click, `Escape`, resize, pane close | Selection is cleared |
 
+## Pane lifecycle (task 15)
+
+- A spawn failure (bad `SHELL`, missing cwd, PTY error) leaves the tree intact
+  and shows a `Failed` pane with the message and a Retry action; Retry
+  re-spawns in place.
+- A missing starting cwd falls back to the parent pane's cwd, then `$HOME`,
+  with a visible warning.
+- A shell exit keeps the pane visible with an exit banner offering Restart
+  (re-spawn in the recorded cwd) and Close.
+- Closing a pane with a running child or foreground command asks for
+  confirmation (skipped when `confirm_close = false`); closing the last pane
+  closes its tab; closing the focused pane moves focus to the nearest sibling.
+- New splits inherit the focused pane's cwd unless an explicit starting
+  location is given; `ssh://` locations are rejected in v1.
+- Duplicate-tab is a v1.1 feature and is reported as unsupported in v1.
+
 ## Roadmap
 
 - `Cmd` equivalents on macOS, directional focus navigation (MP-4/§3.3),

@@ -13,6 +13,7 @@ use eframe::egui;
 use terminal_core::{ArrowKey, Terminal};
 
 use terminal::focus::{cycle, directional, route_wheel, Direction, FocusConfig, WheelTarget};
+use terminal::lifecycle::{CloseDecision, Lifecycle};
 use terminal::osc_bind::{paste_bytes, ImeState, Osc52Policy, TitleBinding};
 use terminal::pane_render::{
     paint_focus_border, paint_pane, paint_tab_bar, pane_header, pane_rects, tab_rect, CellMetrics,
@@ -71,6 +72,8 @@ pub struct TerminalApp {
     last_container: egui::Rect,
     ime: ImeState,
     selection: SelectionState,
+    lifecycle: Lifecycle,
+    confirm_close: Option<PaneId>,
     titles: std::collections::BTreeMap<PaneId, TitleBinding>,
     osc52: Osc52Policy,
 }
@@ -104,6 +107,8 @@ impl TerminalApp {
             ),
             ime: ImeState::default(),
             selection: SelectionState::default(),
+            lifecycle: Lifecycle::new(),
+            confirm_close: None,
             titles: std::collections::BTreeMap::new(),
             osc52: Osc52Policy::default(),
         }
@@ -161,24 +166,49 @@ impl TerminalApp {
         if !tab.tree.split_focused(axis, new_pane) {
             return;
         }
-        if let Ok(session) = self.sessions.spawn_pane(ROWS as u16, COLS as u16) {
-            tab.panes
-                .insert(new_pane, PaneView::new(Terminal::new(ROWS, COLS), session));
+        match self.sessions.spawn_pane(ROWS as u16, COLS as u16) {
+            Ok(session) => {
+                tab.panes
+                    .insert(new_pane, PaneView::new(Terminal::new(ROWS, COLS), session));
+                self.lifecycle.add_running(new_pane, None);
+            }
+            Err(error) => {
+                // Spawn failure keeps the tree valid: the pane is Failed with
+                // a retry action (§3.1).
+                self.lifecycle.add_running(new_pane, None);
+                self.lifecycle.on_spawn_failed(new_pane, &error.to_string());
+            }
         }
     }
 
-    /// Close the focused pane; the last pane closes its tab.
+    /// Request closing the focused pane; the last pane closes its tab.
+    /// Prompts for confirmation when a child process or foreground command is
+    /// running (§3.2).
     pub fn close_focused(&mut self) {
-        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
+        let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };
         let target = tab.tree.focused;
+        if self.lifecycle.close_decision(target, true) == CloseDecision::Confirm {
+            self.confirm_close = Some(target);
+            return;
+        }
+        self.close_pane_now(target);
+    }
+
+    /// Close a pane immediately (confirmation already resolved).
+    pub fn close_pane_now(&mut self, target: PaneId) {
+        self.confirm_close = None;
+        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
+            return;
+        };
         match tab.tree.close(target) {
             None => {
                 if let Some(view) = tab.panes.remove(&target) {
                     self.sessions.close_pane(view.session);
                 }
                 self.selection.on_pane_closed(target.0);
+                self.lifecycle.remove(target);
                 self.tabs.remove(self.active_tab);
                 self.active_tab = self.active_tab.min(self.tabs.len().saturating_sub(1));
             }
@@ -189,6 +219,7 @@ impl TerminalApp {
                     self.sessions.close_pane(view.session);
                 }
                 self.selection.on_pane_closed(target.0);
+                self.lifecycle.remove(target);
             }
         }
     }
@@ -196,15 +227,22 @@ impl TerminalApp {
     /// Open a new single-pane tab.
     pub fn new_tab(&mut self) {
         let pane = self.ids.next_pane();
-        if let Ok(session) = self.sessions.spawn_pane(ROWS as u16, COLS as u16) {
-            let mut panes = BTreeMap::new();
-            panes.insert(pane, PaneView::new(Terminal::new(ROWS, COLS), session));
-            self.tabs.push(TabState {
-                title: "shell".to_string(),
-                tree: TabTree::new(pane),
-                panes,
-            });
-            self.active_tab = self.tabs.len() - 1;
+        match self.sessions.spawn_pane(ROWS as u16, COLS as u16) {
+            Ok(session) => {
+                let mut panes = BTreeMap::new();
+                panes.insert(pane, PaneView::new(Terminal::new(ROWS, COLS), session));
+                self.tabs.push(TabState {
+                    title: "shell".to_string(),
+                    tree: TabTree::new(pane),
+                    panes,
+                });
+                self.active_tab = self.tabs.len() - 1;
+                self.lifecycle.add_running(pane, None);
+            }
+            Err(error) => {
+                self.lifecycle.add_running(pane, None);
+                self.lifecycle.on_spawn_failed(pane, &error.to_string());
+            }
         }
     }
 
@@ -683,6 +721,25 @@ impl eframe::App for TerminalApp {
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             self.menu_actions(ui);
         });
+        if let Some(pending) = self.confirm_close {
+            let mut decision: Option<bool> = None;
+            egui::Window::new("Close pane?").show(ctx, |ui| {
+                ui.label("A process is still running in this pane.");
+                ui.horizontal(|ui| {
+                    if ui.button("Close").clicked() {
+                        decision = Some(true);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        decision = Some(false);
+                    }
+                });
+            });
+            match decision {
+                Some(true) => self.close_pane_now(pending),
+                Some(false) => self.confirm_close = None,
+                None => {}
+            }
+        }
         egui::CentralPanel::default().show(ctx, |ui| {
             self.draw(ui);
         });

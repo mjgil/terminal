@@ -33,6 +33,10 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/cli.rs               --help, --version, --check (headless smoke test)
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
+  src/lifecycle.rs         pane/tab lifecycle: Failed/Exited states, retry and
+                           restart spawn requests, close confirmations,
+                           next-pane-close outcomes, starting-location
+                           inheritance and missing-cwd fallback warnings
   src/selection.rs         selection state (cell/word/line), plain-text
                            extraction, bounded copy buffer, clipboard sink,
                            OSC 52 policy config/counters (MP-9)

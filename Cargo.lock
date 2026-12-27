@@ -2993,6 +2993,7 @@ dependencies = [
  "eframe",
  "egui",
  "portable-pty",
+ "terminal-config",
  "terminal-core",
 ]
 

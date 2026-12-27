@@ -157,6 +157,14 @@ Requirements:
 
 ### 3.1 Create
 
+*(Task 15 status: pane/tab lifecycle in `apps/terminal/src/lifecycle.rs` —
+`PaneState::{Running, Exited(ShellExit), Failed { message }}`, retry/restart
+spawn requests, close confirmations via `Lifecycle::close_decision`,
+`ClosePaneOutcome::TabClosed` for the last pane, `fallback_cwd`/`resolve_start`
+missing-cwd warnings and `split_start_cwd` inheritance; tests in
+`apps/terminal/tests/lifecycle.rs`; app wiring records spawn failures, prompts
+via a confirmation window, and removes records on close.)*
+
 | Operation | Behaviour | Default |
 | --- | --- | --- |
 | New tab | Create tab with one pane; spawn in `$SHELL` (existing behaviour) with starting location: inherit active pane cwd when invoked from a tab, else `$HOME`; or explicit path from CLI/layout. | enabled |
