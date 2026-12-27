@@ -235,9 +235,9 @@ PR CI runs the default commands without these variables (fast, non-flaky).
 | Suite | Path | Command (release) |
 | --- | --- | --- |
 | Core unit/API/conformance | `crates/terminal-core/tests/{core_api,parser_bounds,osc_bounds,osc,fuzz,scrollback,conformance,conformance_wide,daily_driver}.rs` | `cargo test --release -p terminal-core` |
-| History store/order/retention/privacy | `crates/terminal-history/tests/{store_schema,capture,output_capture,writer_queue,ordering,search,retention,privacy,maintenance,storage_format}.rs` | `cargo test --release -p terminal-history` |
+| History store/order/retention/privacy | `crates/terminal-history/tests/{store_schema,capture,output_capture,writer_queue,ordering,search,retention,privacy,maintenance,storage_format,history_workload}.rs` | `cargo test --release -p terminal-history` |
 | Config schema/validation/save/launch | `crates/terminal-config/tests/{schema,profiles,save,launch,config_reference}.rs` | `cargo test --release -p terminal-config` |
-| App/front-end/CLI/PTY | `apps/terminal/tests/*.rs` (`docs_links`, `workspace_graph`, `pane_tree`, `pane_render`, `scrollback_viewport`, `focus`, `selection`, `osc_bind`, `lifecycle`, `lifecycle_cycles`, `resize`, `broadcast`, `arrange`, `history_ui`, `history_nav`, `cli_layouts`, `cli_clear_history`, `cli_reference`, `layout_launch`, `save_layout_ui`, `memory`, `memory_cache`, `memory_pressure`, `memory_max`, `memory_render`, `memory_soak`, `session_manager`) | `cargo test --release -p terminal` |
+| App/front-end/CLI/PTY | `apps/terminal/tests/*.rs` (`docs_links`, `workspace_graph`, `pane_tree`, `pane_render`, `scrollback_viewport`, `focus`, `selection`, `osc_bind`, `lifecycle`, `lifecycle_cycles`, `resize`, `broadcast`, `arrange`, `history_ui`, `history_nav`, `cli_layouts`, `cli_clear_history`, `cli_reference`, `layout_launch`, `save_layout_ui`, `memory`, `memory_cache`, `memory_pressure`, `memory_max`, `memory_render`, `memory_soak`, `session_manager`, `real_apps`) | `cargo test --release -p terminal` |
 | Standard gate | — | the six commands above |
 
 ## Final acceptance (task 55)
