@@ -1,0 +1,57 @@
+# Storage format: history database
+
+Status: **Draft** (schema v1 implemented; later history tasks extend queries) ·
+Last updated: 2026-12-26  
+Related: [history index](spec-history-index.md) · [memory budget](spec-memory-budget.md) ·
+[architecture](architecture.md)
+
+## Paths
+
+| OS | Data file | Config directory |
+| --- | --- | --- |
+| Linux | `$XDG_DATA_HOME/terminal/history.sqlite3` else `~/.local/share/terminal/history.sqlite3` | `$XDG_CONFIG_HOME/terminal` else `~/.config/terminal` |
+| macOS | `~/Library/Application Support/terminal/history.sqlite3` (or `$XDG_DATA_HOME/terminal/history.sqlite3` when set) | `~/Library/Application Support/terminal` (or `$XDG_CONFIG_HOME/terminal` when set) |
+
+File mode `0600`, directory `0700`. Implemented in
+`crates/terminal-history/src/schema.rs` (`default_db_path`,
+`default_db_path_under`, `default_config_dir`).
+
+## Pragmas (HIST-15 / B7)
+
+`journal_mode = WAL`, `synchronous = NORMAL`, `foreign_keys = ON`,
+`cache_size = -8192` (~8 MiB), `mmap_size = 0`, `wal_autocheckpoint = 500`
+(`apply_pragmas`).
+
+## Schema v1
+
+`SCHEMA_V1` in `crates/terminal-history/src/schema.rs` is the exact DDL from
+`docs/spec-history-index.md` §5.1:
+
+- Tables `sessions`, `panes`, `history_entries` (with `first_ts_utc`,
+  `dup_count`, `text_hash BLOB`, `UNIQUE(pane_id, seq)` and `CHECK(kind IN
+  ('command','output'))`), `ON DELETE RESTRICT` foreign keys.
+- Indexes `idx_entries_ts`, `idx_entries_pane_ts`,
+  `idx_entries_session_pane_ts`, `idx_entries_hash`.
+- FTS5 external-content virtual table `history_fts` (`unicode61
+  remove_diacritics 2`) with the exact insert/delete/update triggers
+  `history_entries_ai`, `history_entries_ad`, `history_entries_au`.
+- `PRAGMA user_version` = 1 (`SCHEMA_VERSION`); newer versions are rejected
+  with `HistoryError::NewerSchema`.
+
+## Migrations and recovery (HIST-15)
+
+- `ensure_schema` applies the DDL, sets `user_version`, and runs
+  `INSERT INTO history_fts(history_fts) VALUES('integrity-check')`.
+- `truncate_wal` runs `PRAGMA wal_checkpoint(TRUNCATE)` on open when a WAL
+  sidecar is present.
+- A corrupt database is renamed to `<db>.corrupt-<unix_secs>` (plus `-wal`/
+  `-shm` sidecars) by `quarantine_corrupt`, then a fresh database is created;
+  `HistoryStore::recovered_from` records the quarantined path. Corrupt DBs
+  never fail startup.
+
+## Tests
+
+`crates/terminal-history/tests/store_schema.rs`: pragmas/migrations, FTS
+trigger sync + integrity-check after insert/update/delete, FK RESTRICT delete
+order, newer-version rejection, corrupt rename + fresh open, WAL truncate on
+reopen, per-OS path helpers, 0600 file mode.

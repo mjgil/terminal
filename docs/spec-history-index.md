@@ -418,6 +418,12 @@ LIMIT :limit;
 
 ### 5.2 Versioning and reset
 
+*(Task 20 status: `crates/terminal-history/src/schema.rs` implements schema v1
+verbatim, the pragmas, `user_version` migration check, startup WAL truncate,
+corrupt-DB quarantine and per-OS paths; `HistoryStore::open` uses it; tests in
+`crates/terminal-history/tests/store_schema.rs`; see
+[storage-format.md](storage-format.md).)*
+
 - `PRAGMA user_version` = schema version (v1 now). Migrations are additive and
   transactional; backup-before-migrate for major bumps; FTS triggers survive
   migrations and integrity-check after them.

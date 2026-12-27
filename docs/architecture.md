@@ -14,6 +14,8 @@ crates/terminal-history    SQLite WAL/FTS5 history store, no UI, no PTY
   src/query.rs             HistoryQuery, HistoryPage, HistoryScope
   src/retention.rs         retention chunk/shutdown constants
   src/store.rs             HistoryStore handle + writer queue types
+  src/schema.rs            schema v1 DDL, pragmas, migrations, WAL truncate,
+                           corrupt-DB quarantine, per-OS path helpers
   deps: rusqlite (bundled), sha2
 
 crates/terminal-config     layouts.toml/terminal.toml schema v1, no UI, no PTY

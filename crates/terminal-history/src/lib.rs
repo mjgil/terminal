@@ -20,6 +20,7 @@ mod entry;
 mod error;
 mod query;
 mod retention;
+mod schema;
 mod store;
 
 pub use config::HistoryConfig;
@@ -27,6 +28,10 @@ pub use entry::{EntryKind, HistoryEntry};
 pub use error::HistoryError;
 pub use query::{HistoryPage, HistoryQuery, HistoryScope};
 pub use retention::{RETENTION_CHUNK_ROWS, SHUTDOWN_FLUSH_MS};
+pub use schema::{
+    apply_pragmas, default_config_dir, default_db_path, default_db_path_under, ensure_schema,
+    open_with_recovery, quarantine_corrupt, truncate_wal, SCHEMA_V1, SCHEMA_VERSION,
+};
 pub use store::HistoryStore;
 
 /// Normalize history text for hashing and dedup (HIST-5): strip trailing
