@@ -33,6 +33,8 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/cli.rs               --help, --version, --check (headless smoke test)
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
+  src/focus.rs             focus hit-testing, directional/cycle navigation,
+                           key/wheel routing, focus_follows_mouse config
   src/scrollback_view.rs   per-pane scrollback viewport state (MP-8):
                            independent offset, wheel/page/key scrolling,
                            follow-tail rules, indicator, viewport window

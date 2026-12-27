@@ -4,6 +4,7 @@
 //! Library surface of the `terminal` crate so integration tests can exercise
 //! the bounded session manager and pane helpers directly.
 
+pub mod focus;
 pub mod pane_render;
 pub mod pane_tree;
 pub mod scrollback_paint;

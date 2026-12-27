@@ -189,6 +189,14 @@ a visible one-line warning and still spawns the shell.
   `apps/terminal/tests/pane_render.rs`; keybindings in
   [user-guide/keybindings.md](user-guide/keybindings.md).)*
 - **Mouse hover focus**: off by default; `focus_follows_mouse = false`.
+- **Status (task 12):** implemented in `apps/terminal/src/focus.rs` —
+  `hit_test`, `directional` (rect centers, tie-break distance then layout
+  order), `cycle` (layout order with `FocusConfig::focus_wrap`), `route_key`
+  (focused pane only), `route_wheel` (pointer pane; scrollback unless the
+  pane's app is mouse-reporting), `hover_focus` (`focus_follows_mouse`, off by
+  default); wired into `apps/terminal/src/app.rs` with `Ctrl+Shift+Arrows`
+  directional focus, `Ctrl+Shift+N/P` next/prev pane, menu buttons and wheel
+  routing; tests in `apps/terminal/tests/focus.rs`.
 
 ### 3.4 Resize and zoom
 

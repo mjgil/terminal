@@ -43,6 +43,19 @@ pane's PTY.
 When the pane is scrolled, the pane rect paints the compact `ScrollbackRing`
 window at the per-pane offset instead of the live grid.
 
+## Focus and routing (task 12)
+
+| Action | Input | Effect |
+| --- | --- | --- |
+| Focus pane | click a pane | Click focuses the pane (hit-tested by pane rect) |
+| Directional focus | `Ctrl+Shift+Arrow` | Move focus to the nearest pane in that direction (ties: closer then layout order) |
+| Next pane | `Ctrl+Shift+N` / `Next Pane` button | Cycle forward in layout order (wrap configurable, on by default) |
+| Previous pane | `Ctrl+Shift+P` / `Prev Pane` button | Cycle backward in layout order |
+| Wheel over a pane | wheel | Scrolls that pane's scrollback unless its app is mouse-reporting, then the wheel event is sent to that pane's PTY |
+| Hover focus | config `focus_follows_mouse` (off by default) | Pointer hover focuses the pane when enabled |
+
+Keyboard input is always routed only to the focused pane.
+
 ## Roadmap
 
 - `Cmd` equivalents on macOS, directional focus navigation (MP-4/§3.3),

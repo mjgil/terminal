@@ -12,6 +12,7 @@ use std::time::Duration;
 use eframe::egui;
 use terminal_core::{ArrowKey, Terminal};
 
+use terminal::focus::{cycle, directional, route_wheel, Direction, FocusConfig, WheelTarget};
 use terminal::pane_render::{
     paint_focus_border, paint_pane, paint_tab_bar, pane_header, pane_rects, tab_rect, CellMetrics,
     TabItem, TAB_BAR_HEIGHT,
@@ -64,6 +65,8 @@ pub struct TerminalApp {
     ids: IdGen,
     sessions: SessionManager,
     metrics: CellMetrics,
+    focus: FocusConfig,
+    last_container: egui::Rect,
 }
 
 impl TerminalApp {
@@ -88,6 +91,11 @@ impl TerminalApp {
             ids,
             sessions,
             metrics: CellMetrics::default(),
+            focus: FocusConfig::default(),
+            last_container: egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(800.0, 600.0),
+            ),
         }
     }
 
@@ -178,6 +186,35 @@ impl TerminalApp {
         }
     }
 
+    /// Directional focus navigation across the active tab's panes.
+    pub fn focus_direction(&mut self, direction: Direction) {
+        let container = self.last_container;
+        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
+            return;
+        };
+        let rects = pane_rects(container, &tab.tree.root, self.metrics)
+            .into_iter()
+            .map(|(pane, rect, _)| (pane, rect))
+            .collect::<Vec<_>>();
+        if let Some(next) = directional(&rects, tab.tree.focused, direction) {
+            tab.tree.focus(next);
+        }
+    }
+
+    /// Next/previous pane in layout order (wrap per `FocusConfig`).
+    pub fn focus_cycle(&mut self, forward: bool) {
+        let container = self.last_container;
+        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
+            return;
+        };
+        let rects = pane_rects(container, &tab.tree.root, self.metrics)
+            .into_iter()
+            .map(|(pane, rect, _)| (pane, rect))
+            .collect::<Vec<_>>();
+        let next = cycle(&rects, tab.tree.focused, forward, self.focus.focus_wrap);
+        tab.tree.focus(next);
+    }
+
     fn menu_actions(&mut self, ui: &mut egui::Ui) {
         let mut chosen: Option<&'static str> = None;
         ui.horizontal(|ui| {
@@ -193,12 +230,20 @@ impl TerminalApp {
             if ui.button("Close Pane").clicked() {
                 chosen = Some("close");
             }
+            if ui.button("Next Pane").clicked() {
+                chosen = Some("focus-next");
+            }
+            if ui.button("Prev Pane").clicked() {
+                chosen = Some("focus-prev");
+            }
         });
         match chosen {
             Some("tab") => self.new_tab(),
             Some("right") => self.split_focused(SplitAction::Right),
             Some("down") => self.split_focused(SplitAction::Down),
             Some("close") => self.close_focused(),
+            Some("focus-next") => self.focus_cycle(true),
+            Some("focus-prev") => self.focus_cycle(false),
             _ => {}
         }
     }
@@ -238,6 +283,12 @@ impl TerminalApp {
                                 egui::Key::Tab => action = Some("next-tab"),
                                 egui::Key::Home => action = Some("scroll-home"),
                                 egui::Key::End => action = Some("scroll-end"),
+                                egui::Key::ArrowLeft => action = Some("focus-left"),
+                                egui::Key::ArrowRight => action = Some("focus-right"),
+                                egui::Key::ArrowUp => action = Some("focus-up"),
+                                egui::Key::ArrowDown => action = Some("focus-down"),
+                                egui::Key::N => action = Some("focus-next"),
+                                egui::Key::P => action = Some("focus-prev"),
                                 _ => {}
                             }
                             continue;
@@ -294,6 +345,12 @@ impl TerminalApp {
             Some("page-down") => self.scroll_focused(false, terminal::scrollback_view::PAGE_LINES),
             Some("scroll-home") => self.scroll_focused_to_end(true),
             Some("scroll-end") => self.scroll_focused_to_end(false),
+            Some("focus-left") => self.focus_direction(Direction::Left),
+            Some("focus-right") => self.focus_direction(Direction::Right),
+            Some("focus-up") => self.focus_direction(Direction::Up),
+            Some("focus-down") => self.focus_direction(Direction::Down),
+            Some("focus-next") => self.focus_cycle(true),
+            Some("focus-prev") => self.focus_cycle(false),
             _ => {}
         }
         if !bytes.is_empty() {
@@ -391,6 +448,7 @@ impl TerminalApp {
 
         let container =
             egui::Rect::from_min_max(egui::pos2(full.left(), tab_bar.bottom()), full.max);
+        self.last_container = container;
         let mut painted = 0usize;
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return 0;
@@ -398,6 +456,8 @@ impl TerminalApp {
         let rects = pane_rects(container, &tab.tree.root, self.metrics);
         let focused = tab.tree.focused;
         let mut clicked_pane = None;
+        let mut wheel_to_pty: Option<(usize, bool)> = None;
+        let mut hovered_pane: Option<PaneId> = None;
         for (pane_id, rect, too_small) in rects {
             let Some(view) = tab.panes.get_mut(&pane_id) else {
                 continue;
@@ -452,17 +512,47 @@ impl TerminalApp {
             if response.clicked() {
                 clicked_pane = Some(pane_id);
             }
-            // Wheel scrolling over the pane moves only the viewport state.
+            if self.focus.focus_follows_mouse && response.hovered() {
+                hovered_pane = Some(pane_id);
+            }
+            // Wheel routing to the pane under the pointer (§3.6): scrollback
+            // unless that pane's app is mouse-reporting.
             if response.hovered() {
                 let scroll = ui.ctx().input(|input| input.smooth_scroll_delta.y);
                 if scroll != 0.0 {
-                    view.scrollback
-                        .wheel(scroll, view.terminal.scrollback().len());
+                    let reporting =
+                        view.terminal.modes().mouse_mode != terminal_core::MouseMode::Off;
+                    match route_wheel(pane_id, reporting) {
+                        WheelTarget::Scrollback(_) => {
+                            view.scrollback
+                                .wheel(scroll, view.terminal.scrollback().len());
+                        }
+                        WheelTarget::Pty(_) => {
+                            wheel_to_pty = Some((view.session, scroll > 0.0));
+                        }
+                    }
                 }
             }
         }
         if let Some(pane_id) = clicked_pane {
             tab.tree.focus(pane_id);
+        } else if let Some(pane_id) = hovered_pane {
+            // focus_follows_mouse (off by default): hover focuses the pane
+            // under the pointer.
+            let focused = terminal::focus::hover_focus(self.focus, tab.tree.focused, Some(pane_id));
+            tab.tree.focus(focused);
+        }
+        if let Some((session, up)) = wheel_to_pty {
+            // Mouse-reporting pane: send the wheel event to its PTY as a
+            // legacy button code (64 up / 65 down, SGR/urxvt by mode).
+            if let Some(pane) = self.sessions.pane_mut(session) {
+                let button = terminal::focus::wheel_button_code(up);
+                if button == 64 {
+                    pane.write(b"\x1b[<64;1;1M");
+                } else {
+                    pane.write(b"\x1b[<65;1;1M");
+                }
+            }
         }
         painted
     }
