@@ -18,6 +18,7 @@ pub mod osc_bind;
 pub mod pane_render;
 pub mod pane_tree;
 pub mod resize;
+pub mod save_layout_ui;
 pub mod scrollback_paint;
 pub mod scrollback_view;
 pub mod selection;

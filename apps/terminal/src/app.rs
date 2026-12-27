@@ -25,6 +25,9 @@ use terminal::pane_render::{
 };
 use terminal::pane_tree::{IdGen, PaneId, SplitAction, SplitAxis, TabTree};
 use terminal::resize::{equalize, keyboard_resize, ZoomState};
+use terminal::save_layout_ui::{
+    capture_layout, CaptureOptions, CapturedPane, CapturedTab, CapturedWindow, KindChoice,
+};
 use terminal::scrollback_paint::paint_scrollback;
 use terminal::scrollback_view::ScrollbackView;
 use terminal::selection::SelectionState;
@@ -356,6 +359,47 @@ impl TerminalApp {
         swap_panes(&mut tab.tree, focused, other);
     }
 
+    /// Capture the live window into a layout spec (task 36) using the
+    /// default dialog options (starting locations and commands off).
+    pub fn capture_current_window(&self) -> Result<terminal_config::Layout, String> {
+        let mut tabs = Vec::new();
+        let mut active_panes = Vec::new();
+        for tab in &self.tabs {
+            let mut panes = std::collections::BTreeMap::new();
+            for (pane, view) in &tab.panes {
+                panes.insert(
+                    *pane,
+                    CapturedPane {
+                        title: view.terminal.title().map(str::to_string),
+                        profile: Some("default".to_string()),
+                        start_location: None,
+                        layout_command: None,
+                        live_command: None,
+                        env: std::collections::BTreeMap::new(),
+                        hold: None,
+                    },
+                );
+            }
+            tabs.push(CapturedTab {
+                title: tab.title.clone(),
+                root: tab.tree.root.clone(),
+                panes,
+            });
+            active_panes.push(tab.tree.focused);
+        }
+        let window = CapturedWindow {
+            tabs,
+            active_tab: self.active_tab,
+            active_panes,
+        };
+        capture_layout(
+            "session",
+            &window,
+            KindChoice::Auto,
+            CaptureOptions::default(),
+        )
+    }
+
     /// Equalize every split of the active tab to 0.5 (§3.4).
     pub fn equalize_layout(&mut self) {
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
@@ -406,6 +450,9 @@ impl TerminalApp {
             if ui.button("Zoom").clicked() {
                 chosen = Some("zoom");
             }
+            if ui.button("Save Layout...").clicked() {
+                chosen = Some("save-layout");
+            }
         });
         match chosen {
             Some("tab") => self.new_tab(),
@@ -415,6 +462,11 @@ impl TerminalApp {
             Some("focus-next") => self.focus_cycle(true),
             Some("focus-prev") => self.focus_cycle(false),
             Some("equalize") => self.equalize_layout(),
+            Some("save-layout") => {
+                // In-app Save Layout captures the live window with the
+                // default dialog options (starting locations/commands off).
+                let _ = self.capture_current_window();
+            }
             Some("broadcast") => self.broadcast.toggle(),
             Some("history") => self.history.toggle(),
             Some("pane-nav-up") | Some("pane-nav-down") => {

@@ -104,3 +104,25 @@ aborts before any pane is spawned.
 
 `build_launch_plan` produces all `PaneLaunch` entries before any pane spawns,
 so strict-mode errors never leave a partial window.
+
+## Save Layout… (task 36)
+
+The in-app `Save Layout…` action (menu button, suggested `Cmd/Ctrl+Alt+S`)
+captures the current window: tab order, split tree and ratios (clamped to
+`0.05..0.95`), the active tab and active pane path, pane titles and profiles.
+
+Dialog options:
+
+- **Include starting locations** (default **off**): records each pane's live
+  cwd as `start_location`; off omits it.
+- **Include commands** (default **off**): provenance only — a pane's
+  layout-origin command (from the layout it was loaded from) is preserved;
+  live shell commands typed in the terminal are never captured unless the
+  capture provides them explicitly.
+- **Kind**: if any tab contains splits a `tabset` save is refused with a
+  message suggesting `multipane`; `Auto` picks `multipane` for split windows
+  and `tabset` otherwise.
+- **Overwrite**: saving an existing layout id prompts before overwriting;
+  confirmed saves write atomically (temp file + fsync + rename, mode `0600`).
+
+No IPC is required: the capture happens inside the running window process.

@@ -350,6 +350,17 @@ follow LAY-11.
 
 ## 6. CLI surface
 
+*(Task 36 status: `apps/terminal/src/save_layout_ui.rs` — `capture_layout`
+captures tabs/split trees/ratios/active tab/pane/titles/profiles from a
+`CapturedWindow`, with `CaptureOptions { include_start_locations: false,
+include_commands: false }` and provenance-only commands (layout-origin kept,
+live commands excluded unless explicitly supplied), refuses `tabset` with
+splits suggesting multipane, `save_captured` returns `OverwritePrompt` or
+writes atomically via `terminal_config::save_layout`; wired to the
+`Save Layout…` menu action and `capture_current_window`; tests in
+`apps/terminal/tests/save_layout_ui.rs`; flow in
+[user-guide/layouts.md](user-guide/layouts.md).)*
+
 *(Task 35 status: `apps/terminal/src/layout_launch.rs` — `plan_layout_window`
 builds tabs/pane trees, geometry, profiles, start locations, commands and
 `active_tab`/`active_pane` selection from a layout without spawning; `admit_panes`
