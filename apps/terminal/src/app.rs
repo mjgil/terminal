@@ -4,13 +4,12 @@
 //! egui front-end: renders the terminal-core grid and forwards keyboard input
 //! to the shell's PTY.
 
-use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use eframe::egui;
 use terminal_core::{ArrowKey, Color, Terminal};
 
-use crate::session::Session;
+use terminal::session_manager::{SessionManager, FRAME_DRAIN_BYTES};
 
 const ROWS: usize = 24;
 const COLS: usize = 80;
@@ -21,32 +20,41 @@ const PADDING: f32 = 8.0;
 
 pub struct TerminalApp {
     terminal: Terminal,
-    rx: Receiver<Vec<u8>>,
-    session: Session,
+    sessions: SessionManager,
 }
 
 impl TerminalApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
-        let (tx, rx) = mpsc::channel();
-        let session =
-            Session::spawn(ROWS as u16, COLS as u16, tx).expect("failed to spawn shell in a PTY");
+        let mut sessions = SessionManager::new();
+        sessions
+            .spawn_pane(ROWS as u16, COLS as u16)
+            .expect("failed to spawn shell in a PTY");
         Self {
             terminal: Terminal::new(ROWS, COLS),
-            rx,
-            session,
+            sessions,
         }
     }
 
     fn drain_output(&mut self) {
-        while let Ok(chunk) = self.rx.try_recv() {
+        // Bounded per-frame drain (task 8): at most FRAME_DRAIN_BYTES per pane
+        // per frame, round-robin across panes so no pane starves another.
+        let mut chunks = Vec::new();
+        self.sessions.drain_frame(&mut chunks);
+        for (_pane_id, chunk) in chunks {
             self.terminal.feed_bytes(&chunk);
+            if chunk.len() >= FRAME_DRAIN_BYTES {
+                // More is queued: ask for another frame promptly.
+                // (request_repaint_after in update() already polls at ~60 Hz.)
+            }
         }
         // DSR/CPR replies (CSI 5n / 6n) are queued by the core; write them
         // back to the PTY so full-screen apps get their cursor reports.
         let replies = self.terminal.take_replies();
         if !replies.is_empty() {
-            self.session.write(&replies);
+            if let Some(pane) = self.sessions.pane_mut(0) {
+                pane.write(&replies);
+            }
         }
     }
 
@@ -94,7 +102,9 @@ impl TerminalApp {
             }
         });
         if !bytes.is_empty() {
-            self.session.write(&bytes);
+            if let Some(pane) = self.sessions.pane_mut(0) {
+                pane.write(&bytes);
+            }
         }
     }
 
@@ -176,7 +186,9 @@ impl TerminalApp {
             return;
         }
         self.terminal.resize(rows, cols);
-        self.session.resize(rows as u16, cols as u16);
+        if let Some(pane) = self.sessions.pane_mut(0) {
+            pane.resize(rows as u16, cols as u16);
+        }
     }
 }
 

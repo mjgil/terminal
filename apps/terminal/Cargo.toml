@@ -13,6 +13,10 @@ description = "A 0BSD cross-platform terminal emulator for macOS and Linux"
 name = "terminal"
 path = "src/main.rs"
 
+[lib]
+name = "terminal"
+path = "src/lib.rs"
+
 [dependencies]
 eframe.workspace = true
 egui.workspace = true

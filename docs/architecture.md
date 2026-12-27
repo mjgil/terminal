@@ -27,11 +27,16 @@ crates/terminal-config     layouts.toml/terminal.toml schema v1, no UI, no PTY
   src/error.rs             LayoutError, ConfigError
   deps: serde (derive), toml
 
-apps/terminal              egui/eframe binary
+apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/main.rs              CLI mode dispatch, windowed app bootstrap
+  src/lib.rs               library surface (session, session_manager)
   src/cli.rs               --help, --version, --check (headless smoke test)
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
+  src/session_manager.rs   bounded per-pane queues (B4: 256 KiB queued,
+                           64 KiB/frame drain, blocking reader backpressure),
+                           round-robin SessionManager drain, 512 KiB reader
+                           stacks with ThreadAccounting, close joins reader
   src/app.rs               TerminalApp: drain PTY output into terminal-core,
                            forward keyboard input, paint cells + cursor
   assets/terminal.svg      icon (Linux scalable icon)
@@ -48,9 +53,15 @@ apps/terminal              egui/eframe binary
 
 ## Pipeline
 
-1. **PTY** — `Session::spawn` opens a PTY with `portable-pty`, starts `$SHELL`
-   (default `/bin/sh`) with `TERM=xterm-256color`, clones a reader, takes a
-   writer, and forwards output chunks on an `mpsc` channel.
+1. **PTY** — `SessionManager::spawn_pane` opens a PTY with `portable-pty`,
+   starts `$SHELL` (default `/bin/sh`) with `TERM=xterm-256color`, clones a
+   reader, takes a writer, and starts a reader thread (`stack_size` 512 KiB,
+   accounted in `ThreadAccounting`) that pushes into the pane's bounded
+   `PaneQueue` (≤256 KiB, blocking when full so the PTY fd provides kernel
+   backpressure). `SessionManager::drain_frame` drains at most 64 KiB per pane
+   per frame round-robin so one noisy pane cannot starve another;
+   `close_pane`/`close_all` close the queue, terminate the child and join the
+   reader. `Session::spawn` (mpsc) remains for the single-pane smoke path.
 2. **Parsing** — `TerminalApp::update` drains the channel and feeds bytes to
    `terminal_core::Terminal::feed_bytes`. The parser is byte-oriented:
    - ground state handles printable ASCII, UTF-8 decoding across chunks,

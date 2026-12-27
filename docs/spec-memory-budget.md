@@ -98,6 +98,19 @@ assert the accounting formula, byte-cap-before-line-cap behaviour, eviction
 order, oversized line handling, viewport clamping, drop freeing the ring and
 `Cell` size (`<= 32 B`).
 
+**Implementation note (task 8):** `apps/terminal/src/session_manager.rs`
+implements B4/MEM-2/MEM-3/MEM-4: `PaneQueue` caps queued bytes at
+`QUEUE_MAX_BYTES = 256 KiB` with blocking reader backpressure
+(`push_blocking` waits on a condvar, `close()` wakes it), `drain` honors the
+64 KiB per-frame cap (`FRAME_DRAIN_BYTES`), `SessionManager::drain_frame`
+round-robins across panes, reader threads request `READER_STACK_BYTES =
+512 KiB` stacks and are accounted (`ThreadAccounting`: live readers, live
+stack bytes, spawned count), and `close_pane`/`close_all`/`Drop` close the
+queue, terminate the child and join the reader. Tests in
+`apps/terminal/tests/session_manager.rs` cover queue caps, drain cap,
+round-robin non-starvation under a `yes` flood, resize propagation, 100
+open/close cycles with zero live readers and stack accounting.
+
 **MEM-1 (bounded input before allocation, per protocol class):**
 - CSI parameter buffer ≤ 256 B, UTF-8 partial buffer ≤ 4 B, command line ≤ 16 KiB.
 - History output-line entry cap = 64 KiB **for history entries only**; the

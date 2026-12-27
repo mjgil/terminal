@@ -5,7 +5,6 @@
 
 mod app;
 mod cli;
-mod session;
 
 use eframe::egui;
 

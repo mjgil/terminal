@@ -1,0 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Malcom Gilbert
+//
+// SPDX-License-Identifier: 0BSD
+//! Library surface of the `terminal` crate so integration tests can exercise
+//! the bounded session manager and pane helpers directly.
+
+pub mod session;
+pub mod session_manager;

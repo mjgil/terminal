@@ -20,6 +20,25 @@ pub struct Session {
 }
 
 impl Session {
+    /// Assemble a session from already-created PTY parts (used by the bounded
+    /// session manager, task 8).
+    pub(crate) fn from_parts(
+        master: Box<dyn portable_pty::MasterPty + Send>,
+        writer: Box<dyn Write + Send>,
+        child: Box<dyn portable_pty::Child + Send + Sync>,
+    ) -> Self {
+        Self {
+            master,
+            writer,
+            child,
+        }
+    }
+
+    /// Best-effort terminate of the child process (used on pane close).
+    pub(crate) fn terminate(&mut self) {
+        let _ = self.child.kill();
+    }
+
     /// Open a PTY, spawn `$SHELL` (or `/bin/sh`), and forward reader output to `tx`.
     pub fn spawn(rows: u16, cols: u16, tx: Sender<Vec<u8>>) -> io::Result<Self> {
         let pty_system = native_pty_system();
