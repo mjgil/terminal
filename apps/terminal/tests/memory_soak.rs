@@ -17,7 +17,11 @@ use terminal::pressure::{evaluate, sample_from_fixtures, MonitorConfig};
 use terminal::session_manager::SessionManager;
 
 fn soak_seconds() -> u64 {
-    if std::env::var("TERMINAL_SOAK").as_deref() == Ok("1") {
+    // `TERMINAL_SOAK_4H=1` is the documented long soak (4 hours, 8 panes,
+    // nightly/pinned runner only; never PR CI). It wins over TERMINAL_SOAK.
+    if std::env::var("TERMINAL_SOAK_4H").as_deref() == Ok("1") {
+        4 * 60 * 60
+    } else if std::env::var("TERMINAL_SOAK").as_deref() == Ok("1") {
         60
     } else {
         2
@@ -118,10 +122,29 @@ fn eight_pane_flood_keeps_rss_bounded_without_growth() {
             last <= limit,
             "8-pane flood RSS grew: first={first} last={last} limit={limit}"
         );
+        // Post-warm-up slope: drop the first 10 % of samples (warm-up) and
+        // compare the mean of the first and last tenths of the remainder.
+        let warm = samples.len() / 10;
+        let rest = &samples[warm..];
+        let tenth = (rest.len() / 10).max(1);
+        let head_mean = rest[..tenth].iter().map(|v| *v as i128).sum::<i128>() / tenth as i128;
+        let tail_mean = rest[rest.len() - tenth..]
+            .iter()
+            .map(|v| *v as i128)
+            .sum::<i128>()
+            / tenth as i128;
+        let slope_bytes_per_sample = (tail_mean - head_mean) / (rest.len() as i128).max(1);
         eprintln!(
-            "8-pane flood: first_rss={first} last_rss={last} samples={}",
+            "8-pane flood: first_rss={first} last_rss={last} samples={} warmup_dropped={warm} head_mean={head_mean} tail_mean={tail_mean} slope_bytes_per_sample={slope_bytes_per_sample}",
             samples.len()
         );
+        if std::env::var("TERMINAL_SOAK_4H").as_deref() == Ok("1") {
+            // The long soak must show a near-zero post-warm-up slope.
+            assert!(
+                tail_mean <= head_mean + 1024 * 1024,
+                "4h soak RSS slope too steep: head={head_mean} tail={tail_mean}"
+            );
+        }
     }
 }
 

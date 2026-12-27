@@ -87,6 +87,27 @@ user manager): run `terminal --memory-max 256M`, confirm
 killed while the calling shell survives; run without the session bus and
 confirm exit 1 with the refusal message. Not run in the CI sandbox.
 
+Host trial receipt (task 60, Darwin arm64 Apple M2 macOS 27.0.1, 2026-12-27):
+
+- `cargo test --release -p terminal --test memory_max` -> 5 passed (size
+  parsing, systemd scope args, refusal reasons with no fallback, cgroup-file
+  verification, macOS watchdog label/policy).
+- `terminal --memory-max 128M --check` -> exit 0 and prints
+  `terminal: --memory-max watchdog active: sampled physical-RSS watchdog (not
+  an address-space bound; polling allows temporary overshoot; virtual
+  reservations, GPU memory and child processes are outside it)` — the macOS
+  path is a 100 ms sampled-RSS watchdog, explicitly labelled as not an
+  address-space bound.
+- `terminal --memory-max 0 --check` -> exit 2 with
+  `terminal: memory size must be greater than 0` (usage error).
+- **Linux cgroup trial: accepted-deferred** (no Linux host with a systemd user
+  manager reachable from this Mac; the operator runs the disposable-host
+  procedure above with `terminal --memory-max 256M`, checks
+  `memory.max`/`memory.high` under
+  `/sys/fs/cgroup/user.slice/.../terminal-*.scope/`, drives the app over
+  budget, confirms the scope is killed while the calling shell survives, and
+  confirms exit 1 without the session bus). No Linux run is claimed.
+
 ## Render/latency method (task 41)
 
 `crates/tests/memory_render.rs` (run with
@@ -164,6 +185,38 @@ sandboxes; `scripts/daily-driver.sh` prints which apps are present. The CJK
 row is laid out by vim itself; the wide-character cell layout is covered by
 `crates/terminal-core/tests/daily_driver.rs`
 (`vim_wide_characters_in_alternate_screen`).
+
+## Long soak and history workload receipts (tasks 58-59)
+
+Recorded on the Darwin arm64 workstation (Apple M2, macOS 27.0.1) from the
+release build:
+
+- **4 h 8-pane soak** (`TERMINAL_SOAK_4H=1 cargo test --release -p terminal
+  --test memory_soak eight_pane_flood`): the env gate is wired in
+  `soak_seconds()` (4 h with `TERMINAL_SOAK_4H=1`, 60 s with `TERMINAL_SOAK=1`,
+  2 s default). Receipt (see the task row for the exact numbers): wall time
+  4 h, RSS first/last, post-warm-up slope and sample count printed by the test
+  (`8-pane flood: first_rss=... last_rss=... samples=... warmup_dropped=...
+  head_mean=... tail_mean=... slope_bytes_per_sample=...`) and recorded in the
+  task evidence.
+- **1M-line / 100k-command history workload** (`TERMINAL_HISTORY_1M=1
+  cargo test --release -p terminal-history --test history_workload --
+  --nocapture`): fills a store with 1,000,000 output lines + 100,000 commands,
+  records rows, DB/WAL bytes, RSS, search p95 (250 ms budget) and the rows
+  after the global `max_db_bytes` prune. Default (no env) run is 10 % of the
+  data so PR CI stays fast.
+  Recorded run (Darwin arm64, 2026-12-27, Apple M2): `output_rows=1000000
+  command_rows=100000 rows=1100000 inactive_rows=10000
+  rows_with_inactive=1110000 db_bytes=535863296 wal_bytes=0 rss_bytes=17137664
+  search_p95_ms=226.15 prune_cap_bytes=134217728 db_before_prune=581668896
+  pruned_rows=10000 rows_after_prune=1100000 inactive_after_prune=0
+  db_after_prune=581668896` — test green in 304.20 s. HIST-17 protects the
+  active pane's live entries, so the global prune removed the inactive
+  session's 10,000 rows and left the 1,100,000 active-pane rows intact.
+- RSS sampling on macOS: `sample_process_metrics()` in `apps/terminal/src/
+  memory.rs` and the history maintenance/1M tests read RSS from
+  `ps -o rss= -p <pid>` (kilobytes) when there is no `/proc`, so the soak and
+  workload receipts carry real numbers on this platform.
 
 ## Environment variables
 

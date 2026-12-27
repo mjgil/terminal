@@ -168,8 +168,19 @@ pub struct MemoryReport {
 }
 
 /// Sample process metrics: `/proc/self/status` on Linux (VmRSS/VmHWM/VmSize);
-/// zeros when unavailable (non-Linux or unreadable).
+/// on macOS the RSS is read from `ps -o rss= -p <pid>` (kilobytes) because
+/// there is no `/proc`; zeros when unavailable.
 pub fn sample_process_metrics() -> ProcessMetrics {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(rss) = macos_rss_bytes() {
+            return ProcessMetrics {
+                rss_bytes: rss,
+                peak_rss_bytes: rss,
+                virtual_bytes: 0,
+            };
+        }
+    }
     let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
         return ProcessMetrics::default();
     };
@@ -186,6 +197,21 @@ pub fn sample_process_metrics() -> ProcessMetrics {
         }
     }
     metrics
+}
+
+/// macOS RSS sample via `ps -o rss= -p <pid>` (kilobytes → bytes).
+#[cfg(target_os = "macos")]
+fn macos_rss_bytes() -> Option<u64> {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let kb: u64 = text.trim().parse().ok()?;
+    Some(kb * 1024)
 }
 
 fn thread_count() -> u64 {

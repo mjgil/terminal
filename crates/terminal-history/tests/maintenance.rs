@@ -183,7 +183,24 @@ fn rss_bytes() -> u64 {
     0
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn rss_bytes() -> u64 {
+    // macOS has no /proc: read RSS (kilobytes) from `ps -o rss= -p <pid>`.
+    let output = std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output();
+    let Ok(output) = output else { return 0 };
+    if !output.status.success() {
+        return 0;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u64>()
+        .map(|kb| kb * 1024)
+        .unwrap_or(0)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn rss_bytes() -> u64 {
     0
 }
