@@ -97,6 +97,20 @@ Keyboard input is always routed only to the focused pane.
   location is given; `ssh://` locations are rejected in v1.
 - Duplicate-tab is a v1.1 feature and is reported as unsupported in v1.
 
+## Resize and zoom (task 16)
+
+| Action | Input | Effect |
+| --- | --- | --- |
+| Drag divider | drag a split divider (≥4 px hit area) | Update the split ratio, clamped to 0.05..0.95 and to pane minimums (20×3) |
+| Equalize | `Ctrl+Shift+E` / `Equalize` button | Set every split ratio in the tab to 0.5 |
+| Zoom/unzoom | `Ctrl+Shift+Z` / `Zoom` button | Render only the focused pane filling the tab, resizing its grid and PTY (`TIOCSWINSZ`) to the full container; toggle again to restore |
+| Grow focused pane | `Ctrl+Shift+=` | Increase the focused pane's share against the nearest divider by 5 % |
+| Shrink focused pane | `Ctrl+Shift+-` | Decrease the share by 5 % |
+| Tiny container | — | Panes keep ≥1×1 with a "pane too small" hint; no panic |
+
+Note: zooming deliberately resizes the pane's grid and PTY, so running TUIs
+(`vim`, `less`, `tmux`) may reflow on zoom and unzoom.
+
 ## Roadmap
 
 - `Cmd` equivalents on macOS, directional focus navigation (MP-4/§3.3),

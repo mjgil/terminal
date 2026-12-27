@@ -20,6 +20,7 @@ use terminal::pane_render::{
     TabItem, TAB_BAR_HEIGHT,
 };
 use terminal::pane_tree::{IdGen, PaneId, SplitAction, SplitAxis, TabTree};
+use terminal::resize::{equalize, keyboard_resize, ZoomState};
 use terminal::scrollback_paint::paint_scrollback;
 use terminal::scrollback_view::ScrollbackView;
 use terminal::selection::SelectionState;
@@ -74,6 +75,7 @@ pub struct TerminalApp {
     selection: SelectionState,
     lifecycle: Lifecycle,
     confirm_close: Option<PaneId>,
+    zoom: ZoomState,
     titles: std::collections::BTreeMap<PaneId, TitleBinding>,
     osc52: Osc52Policy,
 }
@@ -109,6 +111,7 @@ impl TerminalApp {
             selection: SelectionState::default(),
             lifecycle: Lifecycle::new(),
             confirm_close: None,
+            zoom: ZoomState::default(),
             titles: std::collections::BTreeMap::new(),
             osc52: Osc52Policy::default(),
         }
@@ -208,6 +211,7 @@ impl TerminalApp {
                     self.sessions.close_pane(view.session);
                 }
                 self.selection.on_pane_closed(target.0);
+                self.zoom.on_pane_closed(target);
                 self.lifecycle.remove(target);
                 self.tabs.remove(self.active_tab);
                 self.active_tab = self.active_tab.min(self.tabs.len().saturating_sub(1));
@@ -219,6 +223,7 @@ impl TerminalApp {
                     self.sessions.close_pane(view.session);
                 }
                 self.selection.on_pane_closed(target.0);
+                self.zoom.on_pane_closed(target);
                 self.lifecycle.remove(target);
             }
         }
@@ -301,6 +306,29 @@ impl TerminalApp {
         tab.tree.focus(next);
     }
 
+    /// Equalize every split of the active tab to 0.5 (§3.4).
+    pub fn equalize_layout(&mut self) {
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            equalize(&mut tab.tree.root);
+        }
+    }
+
+    /// Keyboard grow/shrink of the focused pane along `axis`.
+    pub fn resize_focused(&mut self, axis: SplitAxis, delta: f32) {
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            let focused = tab.tree.focused;
+            keyboard_resize(&mut tab.tree.root, focused, axis, delta);
+        }
+    }
+
+    /// Toggle zoom of the focused pane (§3.4).
+    pub fn toggle_zoom(&mut self) {
+        if let Some(tab) = self.tabs.get(self.active_tab) {
+            let focused = tab.tree.focused;
+            self.zoom.toggle(focused);
+        }
+    }
+
     fn menu_actions(&mut self, ui: &mut egui::Ui) {
         let mut chosen: Option<&'static str> = None;
         ui.horizontal(|ui| {
@@ -322,6 +350,12 @@ impl TerminalApp {
             if ui.button("Prev Pane").clicked() {
                 chosen = Some("focus-prev");
             }
+            if ui.button("Equalize").clicked() {
+                chosen = Some("equalize");
+            }
+            if ui.button("Zoom").clicked() {
+                chosen = Some("zoom");
+            }
         });
         match chosen {
             Some("tab") => self.new_tab(),
@@ -330,6 +364,8 @@ impl TerminalApp {
             Some("close") => self.close_focused(),
             Some("focus-next") => self.focus_cycle(true),
             Some("focus-prev") => self.focus_cycle(false),
+            Some("equalize") => self.equalize_layout(),
+            Some("zoom") => self.toggle_zoom(),
             _ => {}
         }
     }
@@ -401,6 +437,10 @@ impl TerminalApp {
                                 egui::Key::N => action = Some("focus-next"),
                                 egui::Key::P => action = Some("focus-prev"),
                                 egui::Key::C => action = Some("copy"),
+                                egui::Key::E => action = Some("equalize"),
+                                egui::Key::Z => action = Some("zoom"),
+                                egui::Key::Plus | egui::Key::Equals => action = Some("grow"),
+                                egui::Key::Minus => action = Some("shrink"),
                                 _ => {}
                             }
                             continue;
@@ -456,6 +496,10 @@ impl TerminalApp {
             Some("page-up") => self.scroll_focused(true, terminal::scrollback_view::PAGE_LINES),
             Some("page-down") => self.scroll_focused(false, terminal::scrollback_view::PAGE_LINES),
             Some("copy") => self.copy_selection_to_clipboard(ctx),
+            Some("equalize") => self.equalize_layout(),
+            Some("zoom") => self.toggle_zoom(),
+            Some("grow") => self.resize_focused(SplitAxis::Horizontal, 0.05),
+            Some("shrink") => self.resize_focused(SplitAxis::Horizontal, -0.05),
             Some("scroll-home") => self.scroll_focused_to_end(true),
             Some("scroll-end") => self.scroll_focused_to_end(false),
             Some("focus-left") => self.focus_direction(Direction::Left),
@@ -566,7 +610,21 @@ impl TerminalApp {
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return 0;
         };
-        let rects = pane_rects(container, &tab.tree.root, self.metrics);
+        // Zoom (§3.4) shows only the zoomed pane at full container size.
+        let cols = ((container.width() / self.metrics.char_width).floor() as usize).max(1);
+        let rows = ((container.height() / self.metrics.line_height).floor() as usize).max(1);
+        let (layout_rects, _any_too_small) =
+            terminal::resize::effective_layout(&tab.tree.root, cols, rows, &self.zoom);
+        let rects: Vec<(PaneId, egui::Rect, bool)> = layout_rects
+            .into_iter()
+            .map(|rect| {
+                (
+                    rect.pane,
+                    terminal::pane_render::pane_pixel_rect(container, rect, self.metrics),
+                    rect.too_small,
+                )
+            })
+            .collect();
         let focused = tab.tree.focused;
         let mut clicked_pane = None;
         let mut wheel_to_pty: Option<(usize, bool)> = None;

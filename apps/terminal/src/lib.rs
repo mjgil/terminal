@@ -9,6 +9,7 @@ pub mod lifecycle;
 pub mod osc_bind;
 pub mod pane_render;
 pub mod pane_tree;
+pub mod resize;
 pub mod scrollback_paint;
 pub mod scrollback_view;
 pub mod selection;

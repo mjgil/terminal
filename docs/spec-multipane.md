@@ -220,6 +220,18 @@ a visible one-line warning and still spawns the shell.
 
 ### 3.4 Resize and zoom
 
+*(Task 16 status: implemented in `apps/terminal/src/resize.rs` — `dividers`
+geometry + `hit_divider` (4 px tolerance), `ratio_from_pointer`/`set_ratio`
+(clamped 0.05..0.95 with the min-size-aware layout), `equalize`, `keyboard_resize`
+(5 % steps), `ZoomState` + `effective_layout` (zoom renders only the focused
+pane at full container size so the app resizes its grid and PTY, restoring on
+unzoom); tests in `apps/terminal/tests/resize.rs`, including `stty size`
+confirmation of zoom/unzoom PTY sizes. App actions: `Ctrl+Shift+E` equalize,
+`Ctrl+Shift+Z` zoom, `Ctrl+Shift++/-` keyboard resize, menu buttons. TUI
+reflow: `vim`/`less` are not installed in the CI runner, so the TUI reflow
+manual check is recorded as not run; the grid/PTY resize contract is covered by
+the `stty size` test.)*
+
 - **Divider drag**: dragging a split divider changes its `ratio`; the subtree
   rect is recomputed; each affected leaf gets `Terminal::resize` + PTY
   `TIOCSWINSZ`. Divider hit area ≥ 4 px, cursor changes on hover.
