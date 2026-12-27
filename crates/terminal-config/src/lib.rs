@@ -12,6 +12,7 @@
 //! in by the later layout tasks.
 
 mod error;
+mod layouts;
 mod profiles;
 mod resolution;
 mod save;
@@ -19,6 +20,10 @@ mod schema;
 mod validate;
 
 pub use error::{ConfigError, LayoutError};
+pub use layouts::{
+    default_layouts_path, default_layouts_path_under, default_terminal_config_path, load_layouts,
+    parse_layouts, resolve_active_pane, PanePath, PathStep,
+};
 pub use profiles::Profile;
 pub use resolution::{resolve, ResolveContext, StartLocation};
 pub use save::save_layouts;

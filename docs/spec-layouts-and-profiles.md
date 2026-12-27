@@ -53,6 +53,16 @@ selects the schema for tabs.
 
 ## 3. Schema v1
 
+*(Task 30 status: `crates/terminal-config/src/layouts.rs` +
+`validate.rs` — `parse_layouts` (strict TOML, unknown fields rejected with a
+line/offset message), `validate_layouts_with_profiles` (unique ids, ≥1 tab,
+multipane roots, tabset no-root, split children/ratio `(0,1)`, non-empty
+command argv, profile references, `active_tab` range, `active_pane` leaf
+resolution), `resolve_active_pane`/`PanePath` for `root.first.second` paths,
+`default_layouts_path`/`default_terminal_config_path` per-OS paths and
+`load_layouts`; tests in `crates/terminal-config/tests/schema.rs`; field
+reference in [config-reference.md](config-reference.md).)*
+
 ### 3.1 File location and syntax
 
 - Default path (per-OS; deliberate with XDG overrides):

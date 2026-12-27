@@ -40,6 +40,8 @@ crates/terminal-config     layouts.toml/terminal.toml schema v1, no UI, no PTY
   src/schema.rs            versioned TOML schema types
   src/profiles.rs          named launch/appearance profile defaults
   src/resolution.rs        StartLocation parsing + resolution
+  src/layouts.rs           layouts.toml parse, active_pane path resolution,
+                           per-OS default paths
   src/validate.rs          strict structural validation
   src/save.rs              provenance-aware atomic save
   src/error.rs             LayoutError, ConfigError

@@ -115,6 +115,15 @@ which removes `<db>`, `<db>-wal` and `<db>-shm`; without `--yes` it prints a
 refusal and exits 2. After clearing, opening the store creates a fresh empty
 database with the v1 schema.
 
+## Config paths and modes (task 30)
+
+`layouts.toml` defaults to `$XDG_CONFIG_HOME/terminal/layouts.toml` (Linux)
+or `~/Library/Application Support/terminal/layouts.toml` (macOS), with
+`terminal.toml` beside it
+(`crates/terminal-config/src/layouts.rs` `default_layouts_path` /
+`default_terminal_config_path`). Recommended mode `0600` for the file and
+`0700` for the directory (starting locations may reveal filesystem paths).
+
 ## Tests
 
 `crates/terminal-history/tests/store_schema.rs`: pragmas/migrations, FTS
