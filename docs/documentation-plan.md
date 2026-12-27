@@ -34,6 +34,14 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 
 ## 2. Current documentation inventory (2026-12-26)
 
+*(Task 51 status: `docs/release-and-packaging.md` written (release-only gate,
+dependency/license checklist, SBOM generation `scripts/generate-sbom.sh` ->
+`docs/sbom.json` (416 packages), macOS bundle/signing/notarization flow, Linux
+install/desktop entry, rollback/uninstall and config/history reset table,
+release checklist); README install/status link and docs index link added; Linux
+installer verified in a disposable prefix; tests in
+`apps/terminal/tests/release_docs.rs`.)*
+
 *(Task 50 status: `apps/terminal/src/a11y.rs` accessibility model (AT names/
 roles for tabs/panes/focus/selection/history/status, WCAG contrast helpers,
 dark/light/high-contrast theme palettes, keyboard-only action map) and

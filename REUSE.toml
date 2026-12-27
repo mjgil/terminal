@@ -12,6 +12,7 @@ path = [
     "docs/*.md",
     "docs/decisions/*.md",
     "docs/user-guide/*.md",
+    "docs/sbom.json",
     "rust-toolchain.toml",
     "rustfmt.toml",
     ".github/workflows/*.yml",

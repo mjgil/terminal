@@ -51,6 +51,9 @@ cargo test --release --workspace
 - Linux: `./scripts/install-linux.sh` builds and installs
   `~/.local/bin/terminal` plus a `.desktop` entry.
 
+Release/packaging (SBOM, macOS signing/notarization, Linux install, rollback and
+reset): [docs/release-and-packaging.md](docs/release-and-packaging.md).
+
 ## Usage
 
 | Action | How |
