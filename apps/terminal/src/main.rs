@@ -21,6 +21,11 @@ fn main() -> eframe::Result<()> {
         cli::Mode::Check => {
             std::process::exit(cli::run_check());
         }
+        cli::Mode::MemoryReport { json } => {
+            let (text, code) = terminal::memory::run_memory_report(json);
+            println!("{text}");
+            std::process::exit(code);
+        }
         cli::Mode::ClearHistory { confirmed } => {
             std::process::exit(cli::run_clear_history(confirmed));
         }

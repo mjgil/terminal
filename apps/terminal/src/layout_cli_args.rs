@@ -111,7 +111,12 @@ pub fn parse_layout_args(args: &[String]) -> Result<Option<ParsedCli>, String> {
                 if other.starts_with("--")
                     && !matches!(
                         other,
-                        "--clear-history" | "--check" | "--help" | "--version"
+                        "--clear-history"
+                            | "--check"
+                            | "--help"
+                            | "--version"
+                            | "--memory-report"
+                            | "--json"
                     )
                 {
                     return Err(format!("unknown option `{other}`"));
@@ -124,7 +129,10 @@ pub fn parse_layout_args(args: &[String]) -> Result<Option<ParsedCli>, String> {
     // `--clear-history` is handled by the crate-level `cli` dispatch; layout
     // parsing only sees it when there is no layout verb, so treat it (and the
     // bare `--yes`) as unknown-to-layout and return None.
-    if args.iter().any(|arg| arg == "--clear-history") {
+    if args
+        .iter()
+        .any(|arg| arg == "--clear-history" || arg == "--memory-report")
+    {
         return Ok(None);
     }
 

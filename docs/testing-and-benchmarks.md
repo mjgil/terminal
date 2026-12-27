@@ -48,6 +48,25 @@ FTS searches over the resulting table:
 The `EXPLAIN QUERY PLAN` index assertions from task 24 cover the tiered query
 plans; search latency is measured on the Linux release runner (2026-12-26).
 
+## Memory baseline method (task 37)
+
+`scripts/memory-baseline.sh [WORKLOAD] [OUT_DIR]` prints (and appends to
+`OUT_DIR/baseline.jsonl`) one JSON object merging:
+
+- metadata: `commit`, `build_profile` (`release`), `os`, `arch`, `host`,
+  `workload` (`idle-1-pane`, `idle-8-panes`, `after-flood`, `soak-4h`,
+  `history-search`);
+- the `terminal --memory-report --json` report: `rss_bytes`,
+  `peak_rss_bytes`, `virtual_bytes`, `budget_bytes` (256 MiB), `pressure_level`
+  (`normal`/`elevated`/`high`/`critical`), `threads`, and the `components`
+  object (grids, scrollback, pane metadata, PTY queue, history, cache, UI
+  buffers, thread stacks) plus `total_component_bytes`.
+
+RSS, peak RSS and virtual size are reported separately (virtual is never
+labelled as used memory). Example (Linux aarch64 release, idle-1-pane,
+2026-12-26): RSS 2,793,472 B, peak 2,793,472 B, virtual 15,056,896 B,
+pressure `normal`, 1 thread.
+
 ## Recorded baselines
 
 - 2026-12-26 (Linux, release profile): `lifecycle_cycles` with

@@ -308,6 +308,16 @@ open/close cycles with zero live readers and stack accounting.
 
 ### 6.1 Diagnostics
 
+*(Task 37 status: `apps/terminal/src/memory.rs` — `MemoryCounters` with eight
+independent component counters (grids, scrollback, pane metadata, PTY queue,
+history, cache, UI buffers, thread stacks; `add`/`set`/`clear`/`clear_all`,
+`total_bytes`), `PressureLevel::from_usage` (normal < 70 %, elevated ≥ 70 %,
+high ≥ 85 %, critical ≥ 95 % of the B11 256 MiB soft budget), process metrics
+sampled separately from `/proc/self/status` (RSS / peak RSS / virtual size),
+`terminal --memory-report [--json]` (`run_memory_report`) and
+`scripts/memory-baseline.sh` recording commit/build/hardware/workload
+metadata. Tests in `apps/terminal/tests/memory.rs`.)*
+
 - `terminal --memory-report`: print process RSS/peak RSS plus component counters
   (grids, scrollback, queues, caches, DB size/WAL, threads/stacks) and pressure
   level; JSON with `--json`.

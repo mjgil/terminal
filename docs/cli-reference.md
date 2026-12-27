@@ -44,6 +44,14 @@ exceeding the remaining memory budget (panes × 4 MiB) is refused with a single
 clear message and exit code 1 (no partial window). Per-pane spawn failures are
 isolated: the failed pane is reported and the remaining panes still launch.
 
+## Memory report (task 37)
+
+`terminal --memory-report [--json]` prints process RSS, peak RSS, virtual
+size, the 256 MiB soft budget, the pressure level (`normal`/`elevated`/
+`high`/`critical`), thread count and the eight component counters (grids,
+scrollback, pane metadata, PTY queue, history, cache, UI buffers, thread
+stacks). `--json` emits the same values as one JSON object. Exit code 0.
+
 ## Other flags
 
 | Flag | Meaning |

@@ -16,6 +16,10 @@ pub enum Mode {
         layouts_file: Option<std::path::PathBuf>,
         usage_error: Option<String>,
     },
+    /// `--memory-report [--json]`: print memory counters/RSS/pressure level.
+    MemoryReport {
+        json: bool,
+    },
     /// `--clear-history`: remove the history database and its WAL/SHM
     /// sidecars, then exit (task 27). Confirmation is required unless the
     /// `--yes` flag is also passed on a TTY.
@@ -56,13 +60,20 @@ pub fn parse(args: impl Iterator<Item = String>) -> Mode {
     let mut mode = Mode::Run;
     let mut clear = false;
     let mut confirmed = false;
+    let mut memory_report = false;
+    let mut json = false;
     for arg in &list {
         match arg.as_str() {
             "--check" => mode = Mode::Check,
             "--clear-history" => clear = true,
             "--yes" => confirmed = true,
+            "--memory-report" => memory_report = true,
+            "--json" => json = true,
             _ => {}
         }
+    }
+    if memory_report {
+        return Mode::MemoryReport { json };
     }
     if clear {
         mode = Mode::ClearHistory { confirmed };
@@ -100,6 +111,8 @@ LAYOUTS:
         --export-layout NAME PATH  Write one normalized layout TOML
         --import-layout PATH [--rename ID] [--force]
         --layouts-file PATH        Alternate layouts.toml location
+        --memory-report            Print process memory metrics and component
+                                   counters (add --json for JSON output)
 
 ENVIRONMENT:
     SHELL            Shell to spawn (default: /bin/sh)
