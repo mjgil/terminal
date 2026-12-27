@@ -22,17 +22,36 @@ front-end.
 
 ## Status
 
-This is the first scaffold for the 0BSD terminal project. The current slice
-covers printable UTF-8 text, CR/LF/BS/TAB, SGR attributes (bold, dim, italic,
-underline, blink, reverse, hidden, strike) and 16/256/24-bit colours, cursor
-movement (`H f A B C a D E F G d e`), erase (`J K X`), insert/delete
-(`@ P L M`), scroll (`S T`), OSC skipping, vertical scrolling, PTY shell
-spawning, window-resize plumbing (grid + PTY `TIOCSWINSZ`), and an egui cell
-view that paints colours and attributes. The full sequence matrix is in
-[docs/protocol-coverage.md](docs/protocol-coverage.md); see
-[docs/architecture.md](docs/architecture.md) for the roadmap (wide characters,
-alternate screen, Kitty protocols, GPU renderer,
-agent surface).
+Implemented and tested across the four specs (see the status line at the top of
+each document under `docs/`):
+
+- **Core conformance** — `terminal-core` is a dependency-free VT parser/screen:
+  UTF-8 and wide characters, SGR attributes and 16/256/24-bit colour, cursor
+  movement, erase/insert/delete, scroll regions, alternate screen, DSR/DA
+  replies, bounded OSC dispatch (titles, hyperlinks, clipboard, 133 shell
+  integration) and a byte-capped scrollback ring. Full matrix:
+  [docs/protocol-coverage.md](docs/protocol-coverage.md).
+- **Multi-pane** — pane/tab tree with splits, focus movement, close
+  confirmation and a per-pane PTY session:
+  [docs/spec-multipane.md](docs/spec-multipane.md).
+- **History index** — SQLite WAL/FTS5 store with write-time dedup, tiered
+  scope queries, retention, redaction and a bounded writer queue with a 500 ms
+  shutdown flush: [docs/spec-history-index.md](docs/spec-history-index.md),
+  [docs/storage-format.md](docs/storage-format.md).
+- **Layouts and profiles** — `layouts.toml` / `terminal.toml` schema v1, saved
+  layouts, CLI verbs and start-location resolution:
+  [docs/spec-layouts-and-profiles.md](docs/spec-layouts-and-profiles.md).
+- **Memory budget** — bounded caches, pressure monitor, `--memory-max` systemd
+  scope, soak harness and baselines:
+  [docs/spec-memory-budget.md](docs/spec-memory-budget.md).
+
+Verification lives in [docs/testing-and-benchmarks.md](docs/testing-and-benchmarks.md)
+(gate commands, soak/cycle suites, query-plan checks and baselines). The final
+acceptance matrix (`scripts/final-acceptance.sh`) is recorded for the Linux
+release runner; the macOS lane, the real `vim`/`htop`/`tmux`/`less` manual
+checks and the 4 h soak / 1 M-line history runs are env-gated and still
+pending real hardware. See [docs/architecture.md](docs/architecture.md) for
+what remains on the roadmap (Kitty protocols, GPU renderer, agent surface).
 
 ## Install
 

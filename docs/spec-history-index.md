@@ -454,9 +454,14 @@ LIMIT :limit;
   first (`dropped_output`/`dropped_command`/`dropped_closed` counters) and
   `enqueue` never blocks; `HistoryWriter` thread batches up to
   `batch_entries`/`flush_ms` inside one `BEGIN IMMEDIATE`/`COMMIT`,
-  `shutdown()` joins within `SHUTDOWN_FLUSH_MS` (500 ms), a SQLite disk-full/
-  read-only error calls `note_disk_full` (one warning counter, remaining queue
-  dropped); tests in `crates/terminal-history/tests/writer_queue.rs`.)*
+  `shutdown()` closes, drains the queue in one transaction and joins the
+  writer thread, reporting whether it finished within `SHUTDOWN_FLUSH_MS`
+  (500 ms) — it never detaches, so the final flush is never dropped; a SQLite
+  disk-full/read-only error calls `note_disk_full` (one warning counter,
+  remaining queue dropped) and the writer still exits on close; tests in
+  `crates/terminal-history/tests/writer_queue.rs`, including
+  `shutdown_terminates_after_a_disk_full_episode` and
+  `shutdown_completes_the_flush_instead_of_detaching`.)*
 
 ### 5.2 Versioning and reset
 

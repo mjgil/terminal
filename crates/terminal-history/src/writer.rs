@@ -243,6 +243,11 @@ impl WriterQueue {
         self.wake.notify_all();
     }
 
+    /// Whether the queue has been closed for draining (`close()` was called).
+    pub fn is_closed(&self) -> bool {
+        self.inner.lock().expect("writer queue poisoned").closed
+    }
+
     fn inner_counters(&self) -> &Mutex<QueueCounters> {
         &self.counters
     }
@@ -323,24 +328,29 @@ impl HistoryWriter {
         self.shutdown_flush
     }
 
-    /// Close the queue and join the writer thread within the shutdown flush
-    /// budget; returns true when the thread exited within the budget.
+    /// Close the queue and join the writer thread; returns true when the
+    /// thread exited within the shutdown flush budget (`shutdown_flush_ms`).
+    ///
+    /// The budget is a *report*, never a reason to abandon the thread: the
+    /// writer owns the SQLite connection and may still owe the final flush, so
+    /// this always joins rather than detaching (detaching would silently drop
+    /// queued history on exit).
     pub fn shutdown(mut self) -> bool {
         self.queue.close();
         let deadline = Instant::now() + self.shutdown_flush;
+        let mut within_budget = true;
         let handle = self.handle.take();
         if let Some(handle) = handle {
             while !handle.is_finished() && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(1));
             }
-            if handle.is_finished() {
-                let _ = handle.join();
-                return true;
+            if !handle.is_finished() {
+                within_budget = false;
             }
-            // Budget elapsed: detach (the process is exiting).
-            return false;
+            // Always join: the queued rows must be committed before we return.
+            let _ = handle.join();
         }
-        true
+        within_budget
     }
 }
 
@@ -355,17 +365,23 @@ fn run_writer(
         (i64, crate::EntryKind, [u8; 32], i64),
     > = std::collections::HashMap::new();
     loop {
-        let batch = queue.next_batch(
-            config.batch_entries.max(1),
-            Duration::from_millis(config.flush_ms.max(1)),
-        );
+        // On close, drain everything still queued in one transaction rather
+        // than `batch_entries` at a time: the shutdown flush has a 500 ms
+        // budget and every extra transaction is another commit to wait on.
+        let closed = queue.is_closed();
+        let limit = if closed {
+            usize::MAX
+        } else {
+            config.batch_entries.max(1)
+        };
+        let batch = queue.next_batch(limit, Duration::from_millis(config.flush_ms.max(1)));
         if batch.is_empty() {
-            if queue.is_empty() && !queue.is_disk_full() {
-                // Nothing queued: exit when closed, otherwise wait again.
-                let guard = queue.inner.lock().expect("writer queue poisoned");
-                if guard.closed {
-                    break;
-                }
+            // Nothing queued: exit when closed, otherwise wait again. The
+            // closed check is unconditional -- after a disk-full episode the
+            // queue was already dropped, so disk_full must not keep the writer
+            // thread spinning past close.
+            if closed {
+                break;
             }
             continue;
         }
@@ -402,11 +418,15 @@ fn run_writer(
         }
         // Periodic maintenance: keep the WAL bounded between batches and
         // release SQLite memory after checkpointing (B7/MEM-8, task 42).
-        let _ = crate::maintenance::periodic_maintenance(
-            store.connection(),
-            &db_path,
-            crate::maintenance::WAL_CHECKPOINT_THRESHOLD_BYTES,
-        );
+        // Skipped for the shutdown drain: the WAL autocheckpoint (500 pages)
+        // still bounds it, and the shutdown flush must stay inside its budget.
+        if !closed {
+            let _ = crate::maintenance::periodic_maintenance(
+                store.connection(),
+                &db_path,
+                crate::maintenance::WAL_CHECKPOINT_THRESHOLD_BYTES,
+            );
+        }
         if disk_full {
             queue.note_disk_full();
         }

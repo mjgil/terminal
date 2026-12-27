@@ -92,9 +92,13 @@ first (commands kept when possible) and counts `dropped_output` /
 `dropped_command` / `dropped_closed`. `HistoryWriter::spawn` runs a reader
 thread that pops up to `batch_entries` (256) entries or waits `flush_ms`
 (250 ms), writes the batch inside one transaction with write-time coalescing,
-and `shutdown()` joins within `SHUTDOWN_FLUSH_MS` (500 ms). A disk-full or
-read-only SQLite error calls `note_disk_full()`: indexing stops, one
-`disk_full_warnings` is recorded and the remaining queue is dropped.
+and `shutdown()` closes the queue, drains everything still queued in one
+transaction and **joins** the writer thread, reporting whether it finished
+within `SHUTDOWN_FLUSH_MS` (500 ms). The budget is a report, never a reason to
+detach: the writer owns the SQLite connection and a detach would drop the
+final flush. A disk-full or read-only SQLite error calls `note_disk_full()`:
+indexing stops, one `disk_full_warnings` is recorded and the remaining queue
+is dropped (the writer thread still exits promptly on `close()`).
 
 ## Query/index semantics (task 24)
 

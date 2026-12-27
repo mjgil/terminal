@@ -12,9 +12,10 @@ REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_DIR"
 
 BIN="$REPO_DIR/target/release/terminal"
-if [ ! -x "$BIN" ]; then
-  cargo build --release --workspace
-fi
+# Always rebuild: target/release/terminal is gitignored, so a binary left over
+# from an earlier tree can lack newly documented flags and fail this check for
+# an otherwise correct source tree (order-dependence, not a real regression).
+cargo build --release -p terminal
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

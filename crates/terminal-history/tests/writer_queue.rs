@@ -250,3 +250,55 @@ fn shutdown_returns_quickly_on_an_empty_queue() {
     assert!(writer.shutdown());
     assert!(start.elapsed() < Duration::from_millis(500));
 }
+
+#[test]
+fn shutdown_terminates_after_a_disk_full_episode() {
+    // Regression: after `note_disk_full()` the writer loop must still exit on
+    // close. Previously the empty-batch guard skipped the closed check while
+    // disk-full was set, so the writer thread spun forever and `shutdown()`
+    // detached at the budget and returned false.
+    let path = temp_db("diskfull-shutdown");
+    let store = HistoryStore::open(&path, HistoryConfig::default()).unwrap();
+    seed(&store);
+    let (writer, queue) = terminal_history::HistoryWriter::spawn(store);
+    queue.note_disk_full();
+    let start = Instant::now();
+    assert!(
+        writer.shutdown(),
+        "shutdown must join within the budget after a disk-full episode"
+    );
+    assert!(start.elapsed() < Duration::from_millis(500));
+}
+
+#[test]
+fn shutdown_completes_the_flush_instead_of_detaching() {
+    // Regression: `shutdown()` must never detach a writer thread that still
+    // owes a flush. With the documented 500 ms budget reported as the return
+    // value, all queued rows must still be durably committed by the time
+    // `shutdown()` returns, even under load.
+    let path = temp_db("no-detach");
+    let store = HistoryStore::open(&path, HistoryConfig::default()).unwrap();
+    seed(&store);
+    let (writer, queue) = terminal_history::HistoryWriter::spawn(store);
+    for index in 0..300 {
+        let e = output_entry(
+            "p1",
+            "s1",
+            index,
+            &format!("no detach line {index} {}", "y".repeat(80)),
+            None,
+            index as u64 * 1000,
+            index * 1_000_000,
+        );
+        let _ = queue.enqueue(e);
+    }
+    let _ = writer.shutdown();
+    // Whether or not the budget was met, the flush must be complete: the
+    // writer must have joined before returning, so the rows are readable now.
+    let store = HistoryStore::open(&path, HistoryConfig::default()).unwrap();
+    let count: i64 = store
+        .connection()
+        .query_row("SELECT COUNT(*) FROM history_entries", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 300, "shutdown must flush every queued row");
+}
