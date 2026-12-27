@@ -34,6 +34,13 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 
 ## 2. Current documentation inventory (2026-12-26)
 
+*(Task 49 status: `docs/testing-and-benchmarks.md` completed with the
+environment-variable table, suite map, baselines/thresholds table with
+pinned-runner policy, CI jobs, failure reproduction/rollback evidence and the
+MEM-12 ship LTO note; verified by `apps/terminal/tests/testing_docs.rs`, which
+checks every referenced test file/script/env var/gate command and CI
+workflow match the workspace and threshold constants.)*
+
 *(Task 48 status: `docs/security-privacy.md` completed with threat model and
 out-of-scope boundaries (socket/control-plane future, sibling processes,
 physical access, best-effort redaction), a data/actions table, the OSC 8/52/

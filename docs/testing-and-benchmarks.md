@@ -1,8 +1,15 @@
 # Testing and benchmarks
 
-Status: **Draft** (expands as tasks land) · Last updated: 2026-12-26  
+Status: **Implemented** (all commands and baselines verified on the Linux
+release runner; macOS hardware runs recorded separately, task 49) ·
+Last updated: 2026-12-26  
 Related: [memory budget](spec-memory-budget.md) · [architecture](architecture.md) ·
-[documentation plan](documentation-plan.md)
+[documentation plan](documentation-plan.md) · [storage format](storage-format.md) ·
+[security and privacy](security-privacy.md) · [docs index](README.md)
+
+This document lists every test suite, command, environment variable, recorded
+baseline, threshold and CI job for the repository, and how to reproduce a
+failure or collect rollback evidence.
 
 ## Standard gate
 
@@ -139,10 +146,69 @@ has none of the apps installed — `scripts/daily-driver.sh` prints SKIP):
 | zoom | `Ctrl+Shift+Z` in each app then again | TUI reflows to the full tab and back |
 | isolation | type in one of two split panes | only the focused pane receives input |
 
-## Recorded baselines
+## Environment variables
 
-- 2026-12-26 (Linux, release profile): `lifecycle_cycles` with
-  `TERMINAL_SOAK=1` → `test result: ok. 1 passed` in 54.49 s with no fd/thread
-  growth beyond the baseline tolerance; lighter default run 2.32 s.
-- Task 40/43 measurements of RSS/peak memory and `--memory-report` baselines are
-  recorded when those tasks land.
+| Variable | Effect |
+| --- | --- |
+| `TERMINAL_SOAK=1` | Full soak sets: 1,000 pane cycles (`lifecycle_cycles`), 60 s 8-pane flood (`memory_soak`), plus `scripts/soak.sh full` |
+| `TERMINAL_SOAK_4H=1` | 4-hour 8-pane soak (nightly/pinned runner only; never PR CI) |
+| `TERMINAL_HISTORY_LONG=1` | Extended history workloads: 500k-row search and 200k-row maintenance RSS check (and the documented 1M-line/100k-command run) |
+| `TERMINAL_BIN` | Override the release binary used by `scripts/memory-baseline.sh` |
+| `XDG_DATA_HOME` / `XDG_CONFIG_HOME` | Redirect history/config paths for isolated test runs |
+
+PR CI runs the default commands without these variables (fast, non-flaky).
+
+## Suite map
+
+| Suite | Path | Command (release) |
+| --- | --- | --- |
+| Core unit/API/conformance | `crates/terminal-core/tests/{core_api,parser_bounds,osc_bounds,osc,fuzz,scrollback,conformance,conformance_wide,daily_driver}.rs` | `cargo test --release -p terminal-core` |
+| History store/order/retention/privacy | `crates/terminal-history/tests/{store_schema,capture,output_capture,writer_queue,ordering,search,retention,privacy,maintenance,storage_format}.rs` | `cargo test --release -p terminal-history` |
+| Config schema/validation/save/launch | `crates/terminal-config/tests/{schema,profiles,save,launch,config_reference}.rs` | `cargo test --release -p terminal-config` |
+| App/front-end/CLI/PTY | `apps/terminal/tests/*.rs` (`docs_links`, `workspace_graph`, `pane_tree`, `pane_render`, `scrollback_viewport`, `focus`, `selection`, `osc_bind`, `lifecycle`, `lifecycle_cycles`, `resize`, `broadcast`, `arrange`, `history_ui`, `history_nav`, `cli_layouts`, `cli_clear_history`, `cli_reference`, `layout_launch`, `save_layout_ui`, `memory`, `memory_cache`, `memory_pressure`, `memory_max`, `memory_render`, `memory_soak`, `session_manager`) | `cargo test --release -p terminal` |
+| Standard gate | — | the six commands above |
+
+## Recorded baselines and thresholds
+
+Pinned-runner policy: RSS/latency baselines are recorded on one pinned
+self-hosted runner class (Linux release, non-LTO `release` profile) with the
+hardware/OS/build metadata emitted by `scripts/memory-baseline.sh`. The
+regression gate is `min(80 MiB B1 ceiling, max(baseline + 25 %, baseline +
+8 MiB))` (`apps/terminal/src/memory_gate.rs`); a seeded +50 % RSS control test
+must fail. PR CI runs the fast suites only.
+
+| Measurement | Recorded value (Linux aarch64 release, 2026-12-26) | Threshold |
+| --- | --- | --- |
+| Pane 1,000-cycle soak (`TERMINAL_SOAK=1`) | 1 passed, 54.49 s; no fd/thread growth | fd ≤ baseline+4, threads ≤ baseline+2 |
+| Pane cycle default run | 2.32 s (40 cycles) | — |
+| 8-pane flood RSS (`memory_soak`) | first 2,789,376 B → last 6,238,208 B | within +50 % / +16 MiB warm-up band |
+| History search p95 (50k rows) | 20.88 ms (re-run 56.38 ms) | < 250 ms |
+| History maintenance RSS settle (20k rows) | after crawl 16,744,448 B == idle 16,744,448 B | no idle regrowth (+2 MiB slack) |
+| Render allocations per frame (819 glyphs) | `[166, 161, 161, 161, 161]` | flat (last ≤ first + 64) and < painted glyphs |
+| Idle 1-pane `--memory-report` | RSS 2,793,472 B, peak 2,793,472 B, virtual 15,056,896 B, 1 thread, pressure `normal` | B1 ≤ 80 MiB |
+| History DB size caps | B5 queue 2 MiB/4096 entries; B6 DB 128 MiB; B7 cache 8 MiB, WAL checkpoint 2 MiB | enforced in code/tests |
+| Shift-left `ship` LTO build | MEM-12: `lto=true`, `codegen-units=1` needs ≥ 14 GiB compile memory or a serialized build | release tests stay on the non-LTO `release` profile |
+
+## CI jobs
+
+| Job | Trigger | Commands |
+| --- | --- | --- |
+| `test` (`.github/workflows/ci.yml`) | push/PR to `main` | `cargo fmt --all --check`, `cargo clippy --release --workspace --all-targets -- -D warnings`, `cargo test --release --workspace` (includes `docs_links`, `workspace_graph`, `cli_reference`, memory gate tests; no `TERMINAL_SOAK`) |
+| `license` (`.github/workflows/ci.yml`) | push/PR to `main` | `cargo deny check licenses bans sources`, `reuse lint` |
+| Nightly/pinned soak (manual/scheduled) | nightly | `scripts/soak.sh full`, `scripts/daily-driver.sh`, `scripts/verify-cli-docs.sh`, `scripts/memory-baseline.sh` |
+
+## Reproducing a failure and collecting evidence
+
+1. Run the failing suite with `-- --nocapture` to capture printed metrics
+   (RSS, p95, allocation counts).
+2. Re-run with the relevant env gate (`TERMINAL_SOAK=1`,
+   `TERMINAL_HISTORY_LONG=1`) only when the failure is in a gated suite.
+3. Collect a baseline line with `scripts/memory-baseline.sh WORKLOAD` and
+   compare against the table above with the gate formula.
+4. For launcher/isolation failures, capture `terminal --memory-max` exit code
+   and message (refusal exit 1, usage exit 2) and the cgroup files listed in
+   the `--memory-max` procedure above.
+5. Record commit, commands, results and hardware in
+   `docs/task-list-2026-12-26-r2.md` under `Completion evidence`; rollback
+   evidence means the pre-change commit's baseline line plus the post-change
+   line showing the regression or its absence.
