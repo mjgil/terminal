@@ -1,6 +1,6 @@
 # Spec: memory budget and low-memory survival
 
-Status: **Draft** (accepted direction) · Last updated: 2026-12-26 (review revision)  
+Status: **Implemented** (spec accepted; implementation complete, see status notes below) · Last updated: 2026-12-26 (review revision)  
 Related: [Architecture](architecture.md) · [Multi-pane](spec-multipane.md) · [Security and privacy](security-privacy.md) · · [ADR-0003-memory-pressure-policy.md](decisions/ADR-0003-memory-pressure-policy.md)
 [History index](spec-history-index.md) · [Layouts and profiles](spec-layouts-and-profiles.md) ·
 [Memory lessons from chat logs](memory-lessons-from-chat-logs.md)

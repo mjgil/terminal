@@ -34,6 +34,18 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 
 ## 2. Current documentation inventory (2026-12-26)
 
+*(Task 54 status: inventory refreshed — all P0/P1/P2 documents below are now
+delivered: `cli-reference.md`, `config-reference.md`, `storage-format.md`,
+`testing-and-benchmarks.md`, `security-privacy.md`, `accessibility.md`,
+`release-and-packaging.md`, `decisions/ADR-0001..0003`, and
+`user-guide/{keybindings,layouts,history-search,recipes}.md`; the four specs
+carry **Implemented** status lines; the superseded 38-task list
+`docs/task-list-2026-12-26.md` keeps its superseded note pointing at the r2
+list; requirement IDs `MP-*`/`HIST-*`/`LAY-*`/`MEM-*` are referenced across
+docs and tests; `docs/memory-lessons-from-chat-logs.md` links resolve. D1–D3
+are complete; the only remaining backlog items are the future session-server
+and agent-surface specs.)*
+
 *(Task 53 status: `docs/user-guide/{keybindings,layouts,history-search,recipes}.md`
 completed with platform defaults/differences, multipane/tabset examples with
 and without starting locations, Save Layout flow, history picker ordering,
@@ -250,9 +262,9 @@ Each spec in `docs/spec-*.md` must contain, in order:
 | Milestone | Docs delivered | Code slice unblocked |
 | --- | --- | --- |
 | **D0 (today)** | docs/README.md, documentation-plan.md, spec-multipane.md, spec-history-index.md, spec-layouts-and-profiles.md, spec-memory-budget.md; link from architecture/README | review + implementation task list for panes, history, layouts, memory guards |
-| D1 | cli-reference.md, config-reference.md, storage-format.md, testing-and-benchmarks.md | first multi-pane + config + history persistence |
-| D2 | security-privacy.md, accessibility.md, release-and-packaging.md, ADRs | beta hardening, packaging |
-| D3 | user-guide/* (keybindings, layouts, history search, recipes) | public release |
+| **D1 (done)** | cli-reference.md, config-reference.md, storage-format.md, testing-and-benchmarks.md | first multi-pane + config + history persistence |
+| **D2 (done)** | security-privacy.md, accessibility.md, release-and-packaging.md, ADRs | beta hardening, packaging |
+| **D3 (done)** | user-guide/* (keybindings, layouts, history search, recipes) | public release |
 
 **Definition of done for D0:** all links resolve; specs carry requirement IDs and
 explicit defaults for open choices; every memory rule cites the chat-log lesson
