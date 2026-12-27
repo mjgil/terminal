@@ -569,6 +569,7 @@ impl TerminalApp {
                                 egui::Key::N => action = Some("focus-next"),
                                 egui::Key::P => action = Some("focus-prev"),
                                 egui::Key::C => action = Some("copy"),
+                                egui::Key::A => action = Some("select-all"),
                                 egui::Key::E => action = Some("equalize"),
                                 egui::Key::Z => action = Some("zoom"),
                                 egui::Key::B => action = Some("broadcast"),
@@ -634,6 +635,21 @@ impl TerminalApp {
             Some("page-up") => self.scroll_focused(true, terminal::scrollback_view::PAGE_LINES),
             Some("page-down") => self.scroll_focused(false, terminal::scrollback_view::PAGE_LINES),
             Some("copy") => self.copy_selection_to_clipboard(ctx),
+            Some("select-all") => {
+                // Keyboard-only selection: select the whole focused pane grid.
+                if let Some(tab) = self.tabs.get(self.active_tab) {
+                    let focused = tab.tree.focused;
+                    if let Some(view) = tab.panes.get(&focused) {
+                        let rows = view.terminal.rows();
+                        let cols = view.terminal.cols();
+                        self.selection.begin(focused.0, 0, 0, 1);
+                        if rows > 0 && cols > 0 {
+                            self.selection.drag_to(rows - 1, cols - 1);
+                        }
+                        self.selection.end_drag();
+                    }
+                }
+            }
             Some("equalize") => self.equalize_layout(),
             Some("zoom") => self.toggle_zoom(),
             Some("grow") => self.resize_focused(SplitAxis::Horizontal, 0.05),

@@ -34,6 +34,14 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 
 ## 2. Current documentation inventory (2026-12-26)
 
+*(Task 50 status: `apps/terminal/src/a11y.rs` accessibility model (AT names/
+roles for tabs/panes/focus/selection/history/status, WCAG contrast helpers,
+dark/light/high-contrast theme palettes, keyboard-only action map) and
+`docs/accessibility.md` (keyboard-only flows, AT exposure table, themes/
+contrast, manual VoiceOver/AT-SPI2 checklist deferred to a workstation, known
+limits); tests in `apps/terminal/tests/accessibility.rs`; keyboard select-all
+(`Ctrl+Shift+A`) added.)*
+
 *(Task 49 status: `docs/testing-and-benchmarks.md` completed with the
 environment-variable table, suite map, baselines/thresholds table with
 pinned-runner policy, CI jobs, failure reproduction/rollback evidence and the

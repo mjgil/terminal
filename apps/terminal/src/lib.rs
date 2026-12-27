@@ -4,6 +4,7 @@
 //! Library surface of the `terminal` crate so integration tests can exercise
 //! the bounded session manager and pane helpers directly.
 
+pub mod a11y;
 pub mod arrange;
 pub mod broadcast;
 pub mod cache;
