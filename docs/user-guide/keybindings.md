@@ -132,6 +132,17 @@ Tab-wide broadcast is the v1 scope; named broadcast groups are v1.1.
 Moving a pane to a new tab or window is planned for v1.1 and has no enabled v1
 action.
 
+## History (task 28)
+
+| Action | Input | Effect |
+| --- | --- | --- |
+| Open history picker | `Ctrl+Shift+H` | Toggle the history search overlay (sections: This pane, Current session groups, Earlier) |
+| Navigate results | `Up` / `Down` | Move the selection (wrapping) |
+| Open selection | `Enter` | Preview the selected entry (Copy / Insert / Jump) |
+| Change scope | scope toggle in the picker | Cycle pane-grouped → scope-flat → global recency |
+
+See [history-search.md](history-search.md).
+
 ## Roadmap
 
 - `Cmd` equivalents on macOS, directional focus navigation (MP-4/§3.3),

@@ -15,6 +15,7 @@ use terminal_core::{ArrowKey, Terminal};
 use terminal::arrange::{move_tab, swap_panes};
 use terminal::broadcast::{deliver, plan_delivery, BroadcastSet};
 use terminal::focus::{cycle, directional, route_wheel, Direction, FocusConfig, WheelTarget};
+use terminal::history_ui::HistoryPicker;
 use terminal::lifecycle::{CloseDecision, Lifecycle};
 use terminal::osc_bind::{paste_bytes, ImeState, Osc52Policy, TitleBinding};
 use terminal::pane_render::{
@@ -79,6 +80,7 @@ pub struct TerminalApp {
     confirm_close: Option<PaneId>,
     zoom: ZoomState,
     broadcast: BroadcastSet,
+    history: HistoryPicker,
     titles: std::collections::BTreeMap<PaneId, TitleBinding>,
     osc52: Osc52Policy,
 }
@@ -116,6 +118,7 @@ impl TerminalApp {
             confirm_close: None,
             zoom: ZoomState::default(),
             broadcast: BroadcastSet::new(),
+            history: HistoryPicker::new(),
             titles: std::collections::BTreeMap::new(),
             osc52: Osc52Policy::default(),
         }
@@ -408,6 +411,7 @@ impl TerminalApp {
             Some("focus-prev") => self.focus_cycle(false),
             Some("equalize") => self.equalize_layout(),
             Some("broadcast") => self.broadcast.toggle(),
+            Some("history") => self.history.toggle(),
             Some("tab-left") => self.move_active_tab(true),
             Some("tab-right") => self.move_active_tab(false),
             Some("swap-pane") => self.swap_focused_with_next(),
@@ -493,6 +497,7 @@ impl TerminalApp {
                                 egui::Key::E => action = Some("equalize"),
                                 egui::Key::Z => action = Some("zoom"),
                                 egui::Key::B => action = Some("broadcast"),
+                                egui::Key::H => action = Some("history"),
                                 egui::Key::Comma => action = Some("tab-left"),
                                 egui::Key::Period => action = Some("tab-right"),
                                 egui::Key::O => action = Some("swap-pane"),
@@ -890,6 +895,27 @@ impl eframe::App for TerminalApp {
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             self.menu_actions(ui);
         });
+        if self.history.is_open() {
+            let mut open = true;
+            egui::Window::new("History")
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.label(format!("scope: {:?}", self.history.scope()));
+                    ui.label(if let Some(reason) = self.history.disabled_reason() {
+                        reason.to_string()
+                    } else if self.history.items().is_empty() {
+                        "no history entries yet".to_string()
+                    } else {
+                        format!("{} matches", self.history.items().len())
+                    });
+                    for item in self.history.items().iter().take(20) {
+                        ui.label(format!("{}  {}", item.ts_utc, item.text));
+                    }
+                });
+            if !open {
+                self.history.close();
+            }
+        }
         if let Some(pending) = self.confirm_close {
             let mut decision: Option<bool> = None;
             egui::Window::new("Close pane?").show(ctx, |ui| {

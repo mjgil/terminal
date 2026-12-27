@@ -65,6 +65,8 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
                            paste framing, OSC 0/2 title binding + pin,
                            OSC 8 policy (allowlist/credentials), OSC 133
                            prompt hook, OSC 52 policy
+  src/history_ui.rs        history picker overlay state: sections, scope
+                           toggle, truncation/highlighting, keyboard nav
   src/focus.rs             focus hit-testing, directional/cycle navigation,
                            key/wheel routing, focus_follows_mouse config
   src/scrollback_view.rs   per-pane scrollback viewport state (MP-8):

@@ -512,6 +512,15 @@ corrupt-DB quarantine and per-OS paths; `HistoryStore::open` uses it; tests in
 
 ## 7. UI/UX surface
 
+*(Task 28 status: `apps/terminal/src/history_ui.rs` — `HistoryPicker`
+(sections `ThisPane`/`CurrentSession`/`Earlier`, `organize` with contiguous
+pane groups ordered by latest match, scope toggle PaneGrouped/ScopeFlat/
+GlobalRecency, `truncate_display` single-line truncation, `highlight_ranges`,
+keyboard `select_up`/`select_down`/`activate`/`insert_selected`, disabled
+state with reason, `to_query`), wired into `app.rs` behind `Ctrl+Shift+H` with
+an overlay window; tests in `apps/terminal/tests/history_ui.rs`; user guide in
+[user-guide/history-search.md](user-guide/history-search.md).)*
+
 - **History picker/search** (`Cmd/Ctrl+Shift+H`): overlay with search box:
   1. **This pane** — active pane entries, newest first; typing filters; Up/Down
      cycles; selecting inserts/copies into the active pane prompt (optional
