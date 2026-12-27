@@ -107,7 +107,11 @@ Requirements:
   **write** is allowed up to `clipboard_max_bytes` (default 1 MiB) and
   **read/query (`?`) is denied by default**; both configurable
   (`clipboard.osc52_write = "allow" | "deny"`, default `allow`;
-  `clipboard.osc52_read = "deny"` default).
+  `clipboard.osc52_read = "deny"` default). *(Task 13: app bindings in
+  `apps/terminal/src/osc_bind.rs` — `paste_bytes` honors `?2004`,
+  `Osc52Policy` enforces allow/deny, `ImeState` routes preedit/commit to the
+  focused pane and cancels on focus change/pane close; tests in
+  `apps/terminal/tests/osc_bind.rs`.)*
 - **MP-10 OSC dispatch and window title:** `terminal-core` exposes a bounded,
   per-class OSC dispatch callback to the app for OSC 0/2 (tab/window title,
   sanitized, bounded), OSC 8 hyperlinks, OSC 133 shell-integration marks and

@@ -119,6 +119,16 @@ Over-cap OSC payloads are discarded before dispatch (`osc_over_cap` /
 `osc_refused` counters) and never touch title, hyperlink table, marks or
 clipboard state.
 
+**App-level bindings (task 13, `apps/terminal/src/osc_bind.rs`):** OSC 0/2
+titles go through `TitleBinding` (sanitized, truncated to 256 chars,
+user-pinned override); OSC 8 opens go through `classify_uri`/`may_open_uri`
+(`http`/`https`/`mailto` allowlist, unknown-scheme rejection, credential
+confirmation, never auto-open; see [security-privacy.md](security-privacy.md));
+OSC 133 marks are drained by `PromptHook` for history capture; OSC 52 writes
+go through `Osc52Policy` (allow default, deny configurable). Paste into a pane
+is framed with bracketed-paste markers when `?2004` is active; IME preedit is
+never sent to the PTY and commits to the focused pane.
+
 ## Alternate screen, scroll regions and modes (task 4)
 
 - `?47` / `?1047` / `?1049` switch to a cleared alternate grid; the main

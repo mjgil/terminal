@@ -56,6 +56,20 @@ window at the per-pane offset instead of the live grid.
 
 Keyboard input is always routed only to the focused pane.
 
+## Paste, IME and titles (task 13)
+
+- Paste (`Event::Paste`) goes to the focused pane; when the pane's app has
+  enabled bracketed paste (`?2004`) the text is wrapped in
+  `ESC[200~`…`ESC[201~`, and it is bounded by `clipboard_max_bytes`.
+- IME preedit is displayed locally (never sent to the PTY) and committed to
+  the focused pane; switching focus or closing the pane cancels the
+  composition.
+- OSC 0/2 titles update the pane/tab title after control-character stripping
+  and a 256-character truncation; a user-pinned title overrides OSC titles.
+- OSC 8 hyperlinks show their destination in the status line on hover and open
+  only on a modified click or context-menu action, with the `http`/`https`/
+  `mailto` allowlist (see [security-privacy](../security-privacy.md)).
+
 ## Roadmap
 
 - `Cmd` equivalents on macOS, directional focus navigation (MP-4/§3.3),

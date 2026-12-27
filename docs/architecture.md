@@ -33,6 +33,10 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/cli.rs               --help, --version, --check (headless smoke test)
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
+  src/osc_bind.rs          app-layer bindings: IME preedit/commit, bracketed
+                           paste framing, OSC 0/2 title binding + pin,
+                           OSC 8 policy (allowlist/credentials), OSC 133
+                           prompt hook, OSC 52 policy
   src/focus.rs             focus hit-testing, directional/cycle navigation,
                            key/wheel routing, focus_follows_mouse config
   src/scrollback_view.rs   per-pane scrollback viewport state (MP-8):

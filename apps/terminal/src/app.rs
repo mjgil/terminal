@@ -13,6 +13,7 @@ use eframe::egui;
 use terminal_core::{ArrowKey, Terminal};
 
 use terminal::focus::{cycle, directional, route_wheel, Direction, FocusConfig, WheelTarget};
+use terminal::osc_bind::{paste_bytes, ImeState, Osc52Policy, TitleBinding};
 use terminal::pane_render::{
     paint_focus_border, paint_pane, paint_tab_bar, pane_header, pane_rects, tab_rect, CellMetrics,
     TabItem, TAB_BAR_HEIGHT,
@@ -67,6 +68,9 @@ pub struct TerminalApp {
     metrics: CellMetrics,
     focus: FocusConfig,
     last_container: egui::Rect,
+    ime: ImeState,
+    titles: std::collections::BTreeMap<PaneId, TitleBinding>,
+    osc52: Osc52Policy,
 }
 
 impl TerminalApp {
@@ -96,6 +100,9 @@ impl TerminalApp {
                 egui::pos2(0.0, 0.0),
                 egui::vec2(800.0, 600.0),
             ),
+            ime: ImeState::default(),
+            titles: std::collections::BTreeMap::new(),
+            osc52: Osc52Policy::default(),
         }
     }
 
@@ -105,14 +112,31 @@ impl TerminalApp {
         self.sessions.drain_frame(&mut chunks);
         for (session_index, chunk) in chunks {
             for tab in &mut self.tabs {
-                if let Some(view) = tab
+                let Some(pane_id) = tab
                     .panes
-                    .values_mut()
-                    .find(|view| view.session == session_index)
-                {
+                    .iter()
+                    .find(|(_, view)| view.session == session_index)
+                    .map(|(pane, _)| *pane)
+                else {
+                    continue;
+                };
+                if let Some(view) = tab.panes.get_mut(&pane_id) {
                     view.terminal.feed_bytes(&chunk);
                     let ring_len = view.terminal.scrollback().len();
                     view.scrollback.on_output(ring_len);
+                    // OSC 0/2 title binding (task 13): sanitized/truncated
+                    // with a user-pinned override per pane.
+                    if let Some(title) = view.terminal.title().map(str::to_string) {
+                        let binding = self.titles.entry(pane_id).or_default();
+                        binding.on_osc_title(&title);
+                    }
+                    // OSC 52 clipboard write policy (MP-9): allowed by
+                    // default up to the core's clipboard cap.
+                    if let Some(terminal_core::ClipboardEvent::Write { selection, payload }) =
+                        view.terminal.take_clipboard_event()
+                    {
+                        let _ = self.osc52.on_write(&selection, &payload);
+                    }
                     let replies = view.terminal.take_replies();
                     if !replies.is_empty() {
                         if let Some(pane) = self.sessions.pane_mut(session_index) {
@@ -267,7 +291,25 @@ impl TerminalApp {
         ctx.input(|input| {
             for event in &input.events {
                 match event {
-                    egui::Event::Text(text) => bytes.extend_from_slice(text.as_bytes()),
+                    egui::Event::Text(text) => {
+                        // IME commit replaces the preedit; typed text clears it.
+                        if !self.ime.preedit_text().is_empty() {
+                            self.ime.commit(focused.0, text);
+                        }
+                        bytes.extend_from_slice(text.as_bytes());
+                    }
+                    egui::Event::Paste(text) => {
+                        bytes.extend_from_slice(&paste_bytes(&view.terminal, text, 1024 * 1024));
+                    }
+                    egui::Event::Ime(event) => match event {
+                        egui::ImeEvent::Preedit(text) => self.ime.preedit(focused.0, text),
+                        egui::ImeEvent::Commit(text) => {
+                            if let Some((_pane, committed)) = self.ime.commit(focused.0, text) {
+                                bytes.extend_from_slice(committed.as_bytes());
+                            }
+                        }
+                        egui::ImeEvent::Enabled | egui::ImeEvent::Disabled => {}
+                    },
                     egui::Event::Key {
                         key,
                         pressed: true,
@@ -465,7 +507,12 @@ impl TerminalApp {
             let (rows, cols) = self.metrics.grid_size(rect);
             view.resize(&mut self.sessions, rows, cols);
             let is_focused = pane_id == focused;
-            let title = view.terminal.title().map(str::to_string);
+            let title = self
+                .titles
+                .get(&pane_id)
+                .and_then(|binding| binding.effective())
+                .map(str::to_string)
+                .or_else(|| view.terminal.title().map(str::to_string));
             let index: usize = tab
                 .tree
                 .panes()
