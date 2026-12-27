@@ -11,6 +11,7 @@ path = [
     "deny.toml",
     "docs/*.md",
     "docs/decisions/*.md",
+    "docs/user-guide/*.md",
     "rust-toolchain.toml",
     "rustfmt.toml",
     ".github/workflows/*.yml",
