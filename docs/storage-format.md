@@ -124,6 +124,15 @@ or `~/Library/Application Support/terminal/layouts.toml` (macOS), with
 `default_terminal_config_path`). Recommended mode `0600` for the file and
 `0700` for the directory (starting locations may reveal filesystem paths).
 
+## layouts.toml format, mode and atomic save (task 32)
+
+`layouts.toml` is TOML schema v1 saved by a whole-document serialize after an
+edit round-trip (`save_layouts`, `save_layout`, `delete_layout`); the write is
+atomic (temp file in the same directory, fsync, rename) with mode `0600` and
+directory `0700`; a failed write leaves the original unchanged and no temp
+files behind. Other layouts in the file are preserved. Command provenance is
+preserved only from layout-origin commands and only when opted in.
+
 ## Tests
 
 `crates/terminal-history/tests/store_schema.rs`: pragmas/migrations, FTS

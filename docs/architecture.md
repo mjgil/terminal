@@ -45,7 +45,8 @@ crates/terminal-config     layouts.toml/terminal.toml schema v1, no UI, no PTY
   src/layouts.rs           layouts.toml parse, active_pane path resolution,
                            per-OS default paths
   src/validate.rs          strict structural validation
-  src/save.rs              provenance-aware atomic save
+  src/save.rs              provenance-aware atomic save/load, SaveOptions,
+                           save_layout/delete_layout/copy_layout
   src/error.rs             LayoutError, ConfigError
   deps: serde (derive), toml
 

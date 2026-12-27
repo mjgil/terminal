@@ -27,7 +27,10 @@ pub use layouts::{
 };
 pub use profiles::Profile;
 pub use resolution::{resolve, ResolveContext, StartLocation};
-pub use save::save_layouts;
+pub use save::{
+    check_saveable, copy_layout, delete_layout, load_layouts_file, normalize_for_save,
+    render_layouts, save_layout, save_layouts, SaveOptions,
+};
 pub use schema::{
     Layout, LayoutKind, LayoutsFile, PaneNode, PaneSpec, SplitAxis, TabSpec, TerminalFile,
     WindowGeometry,

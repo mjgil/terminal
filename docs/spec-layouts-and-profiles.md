@@ -372,6 +372,15 @@ layout file/id.
 - **LAY-6** `--layout NAME` also accepts a path to a standalone layout TOML file
   if `NAME` contains `/` or ends in `.toml`; validation is identical.
 - **LAY-7** On save (in-app live capture or CLI copy/normalize):
+  *(Task 32 status: `crates/terminal-config/src/save.rs` —
+  `normalize_for_save`/`SaveOptions { with_start_locations, save_commands }`
+  strips or keeps `start_location` and preserves layout-origin commands only
+  when opted in (live shell commands are never captured), `check_saveable`
+  refuses `tabset` with splits, `save_layouts` writes atomically (temp file +
+  fsync + rename, mode 0600, dir 0700, original intact on failure),
+  `save_layout` preserves other layouts and requires `force` to overwrite
+  (`WouldOverwrite`), `delete_layout`, `copy_layout`, `render_layouts`; tests
+  in `crates/terminal-config/tests/save.rs`.)*
   - In-app capture: tab order, split tree and ratios (runtime-clamped values
     normalized), active tab/pane, per-pane profile, pane titles (user title if
     set, else live title), and optionally `start_location` (opt-in).

@@ -76,6 +76,18 @@ never echo profile values. Unknown profile names produce an error listing the
 available profiles. Starting-location precedence: explicit pane
 `start_location` > profile `start_location` > inherit.
 
+## Save options (task 32)
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `with_start_locations` (`--with-start-locations`) | off | keep concrete `start_location` values when saving/copying a layout; off strips them |
+| `save_commands` (`--save-commands`) | off | keep layout-origin pane commands (provenance); live shell commands are never captured implicitly |
+| `force` | off | overwrite an existing layout in `layouts.toml`; otherwise `WouldOverwrite` |
+
+A `tabset` layout containing splits is refused on save (use
+`kind = "multipane"`). Writes are atomic (temp file + fsync + rename, mode
+`0600`, directory `0700`) and preserve the other layouts in the file.
+
 ## Implementation
 
 `crates/terminal-config/src/{layouts.rs,validate.rs,schema.rs}`;
