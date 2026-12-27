@@ -135,7 +135,8 @@ fn one_million_lines_and_hundred_thousand_commands_workload() {
             let _ = conn.execute_batch("COMMIT;");
             let _ = checkpoint_truncate(conn, &path);
             let _ = release_memory(conn);
-            if inserted % 100_000 == 0 && chunk_start.elapsed() > Duration::from_secs(3600) {
+            if inserted.is_multiple_of(100_000) && chunk_start.elapsed() > Duration::from_secs(3600)
+            {
                 break;
             }
         }
@@ -145,7 +146,7 @@ fn one_million_lines_and_hundred_thousand_commands_workload() {
         .execute_batch("INSERT INTO history_fts(history_fts) VALUES('rebuild');")
         .unwrap();
     let _ = checkpoint_truncate(store.connection(), &path).unwrap();
-    let _ = release_memory(store.connection()).unwrap();
+    release_memory(store.connection()).unwrap();
 
     let rows = count_entries(store.connection(), "p1").unwrap();
     let db = db_size(&path);
