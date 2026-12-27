@@ -34,6 +34,13 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 
 ## 2. Current documentation inventory (2026-12-26)
 
+*(Task 48 status: `docs/security-privacy.md` completed with threat model and
+out-of-scope boundaries (socket/control-plane future, sibling processes,
+physical access, best-effort redaction), a data/actions table, the OSC 8/52/
+titles/launcher/log-hygiene/history sections and a review checklist mapped to
+tests; linked from the history, memory and multipane specs and the docs
+index.)*
+
 *(Task 47 status: `docs/storage-format.md` completed as the single source of
 truth for on-disk layout with backup/export/restore, reset/clear and migration
 procedures, and a live-DB verification test

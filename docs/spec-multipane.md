@@ -1,7 +1,7 @@
 # Spec: multi-pane terminal (iTerm2 + Terminator style)
 
 Status: **Draft** (accepted direction) · Last updated: 2026-12-26  
-Related: [Architecture](architecture.md) · [History index](spec-history-index.md) ·
+Related: [Architecture](architecture.md) · [History index](spec-history-index.md) · [Security and privacy](security-privacy.md) ·
 [Layouts and profiles](spec-layouts-and-profiles.md) ·
 [Memory budget](spec-memory-budget.md)
 

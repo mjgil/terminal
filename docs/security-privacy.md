@@ -1,10 +1,58 @@
 # Security and privacy policy (OSC 8, clipboard, history)
 
-Status: **Draft** (v1 policy; final hardening in beta) · Last updated: 2026-12-26  
+Status: **Implemented** (v1 policy verified against tests, task 48; final hardening in beta) · Last updated: 2026-12-26  
 Related: [multipane spec](spec-multipane.md) (MP-9, MP-10) ·
 [storage format](storage-format.md) ·
 [history index](spec-history-index.md) · [memory budget](spec-memory-budget.md) ·
 [architecture](architecture.md)
+
+## Threat model and scope
+
+In scope for v1:
+
+- **Malicious or buggy terminal output** — escape-sequence payloads (OSC 8
+  hyperlinks, OSC 52 clipboard, over-cap OSC/CSI/UTF-8), large floods and
+  resize storms must be bounded and never crash or grow memory unboundedly
+  (`docs/spec-memory-budget.md` MEM-1..MEM-14).
+- **Accidental local data exposure** — the history database, shell command
+  lines, working directories in layouts/profiles and clipboard contents are
+  protected by file modes (`0600`/`0700`), default-off output capture,
+  best-effort redaction/exclusion before storage, and counts-only diagnostics.
+- **Resource exhaustion on a shared host** — bounded queues, scrollback and
+  cache caps; the optional `--memory-max` launcher isolates the app in a
+  systemd user scope so the calling shell survives exhaustion.
+
+Out of scope / explicit boundaries:
+
+- **Network exposure:** v1 has no network listeners, no remote control plane,
+  no telemetry and no history sync — all data is local-only. A future UNIX
+  socket / control-plane API (agent surface, session server) is out of scope
+  for v1 and must define its own authentication/authorization, per-user socket
+  location and opt-in defaults before shipping.
+- **Sibling processes and child shells:** memory budgets cover the app process
+  only; shell children and GPU drivers are measured separately (and are
+  outside the macOS RSS watchdog).
+- **Physical access / root:** file modes and local SQLite storage are not a
+  defense against an attacker with root or physical disk access.
+- **Best-effort redaction limits:** exclude patterns and literal redactions
+  cannot catch every secret form in arbitrary shell text; users who need
+  stronger guarantees should disable output capture (the default) and clear
+  history as needed.
+
+## Data and actions
+
+| Concern | Default | Action / control |
+| --- | --- | --- |
+| Command capture | on (local-only) | `history.enabled = false` disables capture entirely |
+| Output capture | **off** | opt in with `history.store_output = true` (64 KiB entry cap, echo/alt-screen/CR rules) |
+| Redaction / exclusion | default policy | `default_policy()` excludes `*password=*`, `*Bearer *`, `*TOKEN=*`, `*SECRET=*`, `*api_key=*`, `*PRIVATE KEY*` and masks `--password=`, `Bearer `, API-key assignments before hashing/storage |
+| History DB | local SQLite, `0600`/`0700` | clear with `terminal --clear-history --yes` (`clear_history`), export/backup per `storage-format.md` |
+| Layouts/profiles | `0600`/`0700` TOML | `--export-layout`/`--import-layout`, atomic saves, no commands captured live |
+| Clipboard (OSC 52) | writes allowed ≤ 1 MiB, reads denied | `Osc52Policy`/`Osc52Config` toggles, `osc_refused` counter |
+| Clipboard (copy buffer) | bounded to 1 MiB | `bound_copy`, trailing-space trim |
+| OSC 8 hyperlinks | never auto-open, allowlist http/https/mailto | modified click + confirmation for credentials; unknown schemes rejected |
+| Logs / diagnostics | counts/flags only | `HistoryDiagnostics`, `format_transition`, no history/secret text |
+| Memory cap | opt-in | `--memory-max SIZE` systemd user scope (caller shell outside), macOS sampled RSS watchdog |
 
 ## OSC 8 hyperlinks (MP-10)
 
@@ -62,6 +110,19 @@ Pressure transition logs (`apps/terminal/src/pressure.rs::format_transition`)
 contain only level names (`normal`/`elevated`/`high`/`critical`), action kinds
 and the `lazy_restore` flag — never command or output text, and never secrets.
 The `--memory-report` output is counts/bytes only.
+
+## Review checklist (task 48)
+
+- [x] History DB file `0600`, directory `0700` — `tests/privacy.rs` (`unix_mode`), `tests/store_schema.rs` (`open_with_recovery_sets_private_file_mode_on_unix`).
+- [x] `history.enabled = false` writes nothing; output capture defaults off — `tests/privacy.rs`, `tests/output_capture.rs`.
+- [x] Redaction/exclusion applied before hash/storage for commands and opt-in output — `tests/privacy.rs`, `tests/capture.rs`.
+- [x] Clear removes DB + WAL/SHM and leaves a fresh store; unconfirmed CLI refuses — `tests/privacy.rs`, `tests/cli_clear_history.rs`.
+- [x] Diagnostics/errors/logs contain counts only, never text — `tests/privacy.rs`, `tests/memory_pressure.rs` (`transcript` log hygiene).
+- [x] OSC 52 write ≤ 1 MiB, read denied by default, toggles — `crates/terminal-core/tests/osc.rs`, `crates/terminal-core/tests/osc_bounds.rs`, `apps/terminal/tests/selection.rs`.
+- [x] OSC 8 allowlist/credential confirmation/no auto-open — `apps/terminal/tests/osc_bind.rs`.
+- [x] `--memory-max` isolation and refusal (no silent fallback) — `apps/terminal/tests/memory_max.rs`.
+- [x] No network code in `terminal-history` or the app; local-only — code review (`rg TcpStream`/`reqwest`).
+- [x] Links from history, memory and multipane specs resolve — `bash scripts/check-docs.sh`.
 
 ## History privacy and log hygiene (task 27)
 
