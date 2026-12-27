@@ -24,6 +24,7 @@ mod query;
 mod retention;
 mod schema;
 mod store;
+mod writer;
 
 pub use capture::{
     format_ts_utc, normalized_hash, now_epoch_ms, prepare_command, truncate_with_marker,
@@ -44,6 +45,9 @@ pub use schema::{
     open_with_recovery, quarantine_corrupt, truncate_wal, SCHEMA_V1, SCHEMA_VERSION,
 };
 pub use store::HistoryStore;
+pub use writer::{
+    HistoryWriter, QueueCounters, QueuedEntry, WriterQueue, QUEUE_MAX_BYTES, QUEUE_MAX_ENTRIES,
+};
 
 /// Normalize history text for hashing and dedup (HIST-5): strip trailing
 /// `\r`, spaces and tabs, keeping internal whitespace and case.

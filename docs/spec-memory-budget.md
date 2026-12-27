@@ -81,6 +81,14 @@ documenting `Cell` size and a test asserting the 2 MiB cap trips before an
 unbounded line count. The displayed grid remains a dense `Cell` grid sized to
 the viewport only.
 
+**B5/MEM-8 implementation note (task 23):** `crates/terminal-history/src/writer.rs`
+implements the bounded writer queue (`QUEUE_MAX_BYTES = 2 MiB`,
+`QUEUE_MAX_ENTRIES = 4096`), drop-oldest-output-first policy with
+`QueueCounters`, non-blocking `enqueue`, batched writes (256 entries / 250 ms)
+and the 500 ms shutdown flush; disk-full stops indexing with one warning. The
+queue holds only `QueuedEntry { entry, bytes }` (text + 128 B overhead) and is
+drained on the writer thread; WAL/DB size stays bounded (autocheckpoint 500).
+
 **History privacy note (task 22):** output capture stays **off** by default
 (`HistoryConfig::store_output = false`); when enabled
 (`crates/terminal-history/src/output.rs`) entries are truncated to 64 KiB

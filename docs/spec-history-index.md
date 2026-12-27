@@ -433,7 +433,15 @@ LIMIT :limit;
   once). Writes run off the UI thread in bounded transactions
   (`history.batch_entries = 256` or `flush_ms = 250 ms`); retention bulk deletes
   run in ~10k-row chunks with checkpoints between chunks; shutdown flush budget
-  `shutdown_flush_ms = 500`.
+  `shutdown_flush_ms = 500`. *(Task 23 status:
+  `crates/terminal-history/src/writer.rs` — `WriterQueue` capped at 2 MiB /
+  4096 entries (B5) where a full queue drops the oldest **output** entries
+  first (`dropped_output`/`dropped_command`/`dropped_closed` counters) and
+  `enqueue` never blocks; `HistoryWriter` thread batches up to
+  `batch_entries`/`flush_ms` inside one `BEGIN IMMEDIATE`/`COMMIT`,
+  `shutdown()` joins within `SHUTDOWN_FLUSH_MS` (500 ms), a SQLite disk-full/
+  read-only error calls `note_disk_full` (one warning counter, remaining queue
+  dropped); tests in `crates/terminal-history/tests/writer_queue.rs`.)*
 
 ### 5.2 Versioning and reset
 

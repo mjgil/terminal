@@ -13,6 +13,8 @@ crates/terminal-history    SQLite WAL/FTS5 history store, no UI, no PTY
   src/capture.rs           command-capture pipeline: OSC 133 windows,
                            fallback submitted lines, 16 KiB truncation, UTC
                            timestamps, normalized SHA-256, exclude/redaction
+  src/writer.rs            bounded writer queue (B5), batched transactions,
+                           shutdown flush, disk-full handling, writer thread
   src/output.rs            opt-in output capture (echo/CR/alt-screen rules,
                            64 KiB entry cap) and write-time coalescing
   src/error.rs             HistoryError

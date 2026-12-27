@@ -70,6 +70,19 @@ stay at the first occurrence. `InsertOutcome::{Inserted(id), Coalesced(id,
 dup_count)}` reports the outcome. Outside the window (or for a different
 kind/hash) a new row is inserted.
 
+## Writer queue and flush (task 23)
+
+`crates/terminal-history/src/writer.rs`: `WriterQueue` is a bounded in-memory
+queue (`queue_max_bytes` 2 MiB / `queue_max_entries` 4096, B5). `enqueue`
+never blocks the producer; when full it drops the oldest `output` entries
+first (commands kept when possible) and counts `dropped_output` /
+`dropped_command` / `dropped_closed`. `HistoryWriter::spawn` runs a reader
+thread that pops up to `batch_entries` (256) entries or waits `flush_ms`
+(250 ms), writes the batch inside one transaction with write-time coalescing,
+and `shutdown()` joins within `SHUTDOWN_FLUSH_MS` (500 ms). A disk-full or
+read-only SQLite error calls `note_disk_full()`: indexing stops, one
+`disk_full_warnings` is recorded and the remaining queue is dropped.
+
 ## Tests
 
 `crates/terminal-history/tests/store_schema.rs`: pragmas/migrations, FTS
