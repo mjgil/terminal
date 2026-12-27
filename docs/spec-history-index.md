@@ -460,6 +460,10 @@ LIMIT :limit;
 
 ### 5.2 Versioning and reset
 
+See [storage-format.md](storage-format.md) for the on-disk format,
+backup/export, reset/clear and migration procedures verified against a live
+database (task 47; `crates/terminal-history/tests/storage_format.rs`).
+
 *(Task 20 status: `crates/terminal-history/src/schema.rs` implements schema v1
 verbatim, the pragmas, `user_version` migration check, startup WAL truncate,
 corrupt-DB quarantine and per-OS paths; `HistoryStore::open` uses it; tests in

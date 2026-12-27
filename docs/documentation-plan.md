@@ -34,6 +34,15 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 
 ## 2. Current documentation inventory (2026-12-26)
 
+*(Task 47 status: `docs/storage-format.md` completed as the single source of
+truth for on-disk layout with backup/export/restore, reset/clear and migration
+procedures, and a live-DB verification test
+`crates/terminal-history/tests/storage_format.rs` checking every documented
+schema object/PRAGMA/trigger against `sqlite_master`, executing the
+checkpoint → clear → fresh-reopen procedure and FTS trigger integrity; linked
+from `docs/README.md`, `docs/security-privacy.md` and
+`docs/spec-history-index.md`.)*
+
 *(Task 46 status: `docs/config-reference.md` completed with verified example
 blocks (multipane with command/profile/hold/active_pane/window, tabset with
 and without starting locations, `terminal.toml` profile example), a per-OS

@@ -1,9 +1,19 @@
 # Storage format: history database
 
-Status: **Draft** (schema v1 implemented; later history tasks extend queries) ·
+Status: **Implemented** (schema v1 verified against a live database by
+`crates/terminal-history/tests/storage_format.rs`, task 47) ·
 Last updated: 2026-12-26  
 Related: [history index](spec-history-index.md) · [memory budget](spec-memory-budget.md) ·
-[architecture](architecture.md)
+[architecture](architecture.md) · [security and privacy](security-privacy.md) ·
+[config reference](config-reference.md) · [docs index](README.md)
+
+This document is the single source of truth for the on-disk layout: the
+`history.sqlite3` schema/version/pragmas/FTS triggers, WAL/checkpoint and
+write-time coalescing fields, FK prune order and retention, reset/clear and
+corrupt recovery, file modes and per-OS paths, and the `layouts.toml` /
+`terminal.toml` formats with backup/export procedures. It is kept in sync
+with `crates/terminal-history/src/schema.rs` (`SCHEMA_V1`) and the config
+schema in `crates/terminal-config/src/schema.rs`.
 
 ## Paths
 
@@ -34,7 +44,10 @@ File mode `0600`, directory `0700`. Implemented in
   `idx_entries_session_pane_ts`, `idx_entries_hash`.
 - FTS5 external-content virtual table `history_fts` (`unicode61
   remove_diacritics 2`) with the exact insert/delete/update triggers
-  `history_entries_ai`, `history_entries_ad`, `history_entries_au`.
+  `history_entries_ai`, `history_entries_ad`, `history_entries_au`. SQLite
+  creates its own internal shadow tables (`history_fts_data`,
+  `history_fts_idx`, `history_fts_docsize`, `history_fts_config`) for the
+  virtual table; they are not modified directly.
 - `PRAGMA user_version` = 1 (`SCHEMA_VERSION`); newer versions are rejected
   with `HistoryError::NewerSchema`.
 
@@ -147,6 +160,44 @@ checkpoints, peak_wal_bytes }`). The history writer thread runs
 thread; no helper subprocess was needed (measured RSS settles after the crawl
 and stays flat while idle — see task 42 evidence in
 [docs/spec-memory-budget.md](spec-memory-budget.md)).
+
+## Backup, export and restore
+
+- **History database (local-only):** stop the app (or let the writer thread
+  flush on shutdown — `SHUTDOWN_FLUSH_MS = 500`), then copy
+  `history.sqlite3` together with its `-wal` and `-shm` sidecars (or run
+  `PRAGMA wal_checkpoint(TRUNCATE)` first so the main file is complete).
+  Restore by copying the files back with mode `0600` in a `0700` directory. A
+  copied WAL is truncated/checkpointed automatically on the next open.
+- **Reset/clear:** `terminal --clear-history --yes` (library:
+  `terminal_history::clear_history`) removes the database and its `-wal`/
+  `-shm` sidecars; without `--yes` the CLI refuses (exit 2) and touches
+  nothing. A fresh store with schema v1 is created on the next open.
+- **Migration procedure:** `PRAGMA user_version` is the schema version (v1).
+  On open, `ensure_schema` applies the additive DDL, bumps `user_version`
+  when lower, and runs the FTS integrity check; a database with a newer
+  version is rejected with `HistoryError::NewerSchema` (never downgraded).
+  Back up the database before a major version bump.
+- **Corrupt recovery:** a corrupt database is renamed to
+  `<db>.corrupt-<unix_secs>` (with its sidecars) and a fresh database is
+  created; startup never fails and `HistoryStore::recovered_from` reports the
+  quarantined path.
+- **Layouts and profiles:** `layouts.toml` and `terminal.toml` are plain TOML
+  text under the per-OS config directory (mode `0600`/`0700`). Back them up by
+  copying the files; export a single layout with
+  `terminal --export-layout NAME PATH` and import with
+  `terminal --import-layout PATH [--rename ID]`. Saves are atomic (temp file
+  + fsync + rename) and preserve other layouts; a corrupt/invalid file is
+  rejected with a clear parse error rather than partially applied.
+
+### Executed procedure check (task 47)
+
+`crates/terminal-history/tests/storage_format.rs` runs on a fixture database:
+creates a store, verifies the `sqlite_master` objects and PRAGMA values match
+this document, checks FTS trigger integrity, runs a checkpoint, clears the
+database with `clear_history`, reopens a fresh store and confirms an empty
+schema. The `layouts.toml`/`terminal.toml` formats are covered by
+`crates/terminal-config/tests/{save,schema,profiles,config_reference}.rs`.
 
 ## Tests
 

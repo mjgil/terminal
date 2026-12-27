@@ -2,6 +2,7 @@
 
 Status: **Draft** (v1 policy; final hardening in beta) · Last updated: 2026-12-26  
 Related: [multipane spec](spec-multipane.md) (MP-9, MP-10) ·
+[storage format](storage-format.md) ·
 [history index](spec-history-index.md) · [memory budget](spec-memory-budget.md) ·
 [architecture](architecture.md)
 
