@@ -6,6 +6,7 @@
 
 pub mod arrange;
 pub mod broadcast;
+pub mod cache;
 pub mod cli;
 pub mod focus;
 pub mod history_nav;

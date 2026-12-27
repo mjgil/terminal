@@ -63,6 +63,9 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
   src/arrange.rs           pane swap in the tree, tab reorder, v1.1 move note
+  src/cache.rs             byte-budgeted LRU caches, admission refusal,
+                           MEM-11 eviction order, pressure ladder actions,
+                           live registry protection, thread budget
   src/memory.rs            memory counters, pressure level, --memory-report
   src/resize.rs            divider geometry/hit-test, ratio drag + clamp,
                            keyboard resize, equalize, zoom/unzoom layout

@@ -350,6 +350,11 @@ follow LAY-11.
 
 ## 6. CLI surface
 
+*(max_panes cross-reference: `layout.max_panes = 64` is enforced conjunctively
+with the B11 budget reserve by `apps/terminal/src/layout_launch.rs::admit_panes`
+(task 35, task 38 tests); see [spec-memory-budget.md](spec-memory-budget.md)
+B12.)*
+
 *(Task 36 status: `apps/terminal/src/save_layout_ui.rs` — `capture_layout`
 captures tabs/split trees/ratios/active tab/pane/titles/profiles from a
 `CapturedWindow`, with `CaptureOptions { include_start_locations: false,

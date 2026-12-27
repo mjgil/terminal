@@ -242,6 +242,19 @@ open/close cycles with zero live readers and stack accounting.
 
 ## 5. Low-memory detection and degradation
 
+*(Task 38 status: `apps/terminal/src/cache.rs` — `ByteBudgetCache` refuses
+oversized entries before cloning (`CacheError::EntryTooLarge`), deterministic
+LRU eviction (`evict_one_lru`/`evict_to`/`shrink_to_percent`) with budgets
+`GLYPH_ATLAS_BUDGET_BYTES = 32 MiB` (B8) and 8 MiB inactive cache;
+`LiveRegistry` protects active panes/sessions from eviction; `eviction_order`
+is the MEM-11 order oldest scrollback → oldest closed-pane history → inactive
+cache → glyph LRU; `ladder_actions`/`closes_user_panes` implement the §5.2
+pressure ladder (non-destructive default; close-oldest-pane/exit only as
+explicit Critical opt-ins); `ThreadBudget` enforces the B9 thread cap and
+stack budget; the conjunctive B12 admission is `layout_launch::admit_panes`
+(verified at both the pane cap and the budget reserve). Tests in
+`apps/terminal/tests/memory_cache.rs`.)*
+
 ### 5.1 Pressure signals
 
 - **Linux**: `MemAvailable` from `/proc/meminfo`; cgroup v2 `memory.current` /
