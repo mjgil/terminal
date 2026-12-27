@@ -285,6 +285,11 @@ pub fn prepare_command(
     if !config.enabled {
         return None;
     }
+    // Exclude patterns apply to the original command so a secret that a
+    // redaction would mask is still refused rather than stored partially.
+    if policy.is_excluded(&command.text) {
+        return None;
+    }
     let redacted = policy.redact(&command.text);
     if policy.is_excluded(&redacted) {
         return None;

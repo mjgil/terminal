@@ -108,6 +108,13 @@ and report `RetentionStats { pruned_entries, pruned_panes, pruned_sessions,
 chunks }`. Retention runs at startup, on idle and at threshold crossings on
 the writer path, never on the UI thread.
 
+## Reset and clear (task 27)
+
+`terminal --clear-history --yes` calls `privacy::clear_history(db_path)`,
+which removes `<db>`, `<db>-wal` and `<db>-shm`; without `--yes` it prints a
+refusal and exits 2. After clearing, opening the store creates a fresh empty
+database with the v1 schema.
+
 ## Tests
 
 `crates/terminal-history/tests/store_schema.rs`: pragmas/migrations, FTS

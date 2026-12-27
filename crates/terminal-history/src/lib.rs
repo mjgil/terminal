@@ -21,6 +21,7 @@ mod entry;
 mod error;
 mod ordering;
 mod output;
+mod privacy;
 mod query;
 mod retention;
 mod schema;
@@ -40,6 +41,10 @@ pub use ordering::{count_entries, fts_query, latest_entry_id, run_query, Cursor,
 pub use output::{
     output_entry, prepare_output, should_coalesce, write_entry, InsertOutcome, NewEntry,
     OutputCapture,
+};
+pub use privacy::{
+    clear_history, default_exclude_patterns, default_policy, default_private_config,
+    default_redactions, error_mentions_text, unix_mode, HistoryDiagnostics,
 };
 pub use query::{HistoryPage, HistoryQuery, HistoryScope};
 pub use retention::{

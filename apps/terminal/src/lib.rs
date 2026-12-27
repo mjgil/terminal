@@ -6,6 +6,7 @@
 
 pub mod arrange;
 pub mod broadcast;
+pub mod cli;
 pub mod focus;
 pub mod lifecycle;
 pub mod osc_bind;

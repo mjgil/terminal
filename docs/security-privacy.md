@@ -44,6 +44,29 @@ and `apps/terminal/src/osc_bind.rs` (`classify_uri`, `may_open_uri`,
   characters (`sanitize_title`); a user-pinned title overrides OSC titles
   (`TitleBinding::pin`/`unpin`).
 
+## History privacy and log hygiene (task 27)
+
+- **Permissions:** the history database file is `0600` and its directory
+  `0700` (`crates/terminal-history/src/schema.rs`; verified with
+  `unix_mode` in `tests/privacy.rs`).
+- **Defaults:** `history.enabled = true`, **`history.store_output = false`**
+  (output capture off). `default_private_config()` returns this default;
+  `default_policy()` provides best-effort exclude patterns (`*password=*`,
+  `*--password*`, `*Bearer *`, `*SECRET=*`, `*TOKEN=*`, `*api_key=*`,
+  `*PRIVATE KEY*`) and literal redactions (`--password=`, `Bearer `,
+  `ANTHROPIC_API_KEY=`, `OPENAI_API_KEY=`, `GITHUB_TOKEN=`), applied to both
+  command capture and (when opted in) output capture **before hashing and
+  storage**. Redaction is best-effort on arbitrary output.
+- **Clear/reset:** `terminal --clear-history --yes` (or the library
+  `clear_history(db_path)`) removes the DB and its `-wal`/`-shm` sidecars;
+  without `--yes` the CLI refuses (exit code 2) and leaves the database
+  untouched. A fresh store opens afterwards.
+- **Log hygiene:** diagnostics (`HistoryDiagnostics`) and errors report
+  counts/flags only — never command or output text; `error_mentions_text`
+  checks rendered errors for leaks.
+- **Local only:** history stays in the local SQLite file; nothing in
+  `terminal-history` performs network I/O.
+
 ## History privacy
 
 - Command capture is local-only and redacted; **output capture is off by

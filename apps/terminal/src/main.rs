@@ -4,7 +4,7 @@
 //! terminal: a 0BSD cross-platform terminal emulator for macOS and Linux.
 
 mod app;
-mod cli;
+use terminal::cli;
 
 use eframe::egui;
 
@@ -20,6 +20,9 @@ fn main() -> eframe::Result<()> {
         }
         cli::Mode::Check => {
             std::process::exit(cli::run_check());
+        }
+        cli::Mode::ClearHistory { confirmed } => {
+            std::process::exit(cli::run_clear_history(confirmed));
         }
         cli::Mode::Run => {}
     }

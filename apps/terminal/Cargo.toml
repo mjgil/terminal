@@ -23,6 +23,7 @@ egui.workspace = true
 portable-pty.workspace = true
 terminal-core = { path = "../../crates/terminal-core", version = "0.1.0" }
 terminal-config = { path = "../../crates/terminal-config", version = "0.1.0" }
+terminal-history = { path = "../../crates/terminal-history", version = "0.1.0" }
 
 [dev-dependencies]
 terminal-history = { path = "../../crates/terminal-history", version = "0.1.0" }

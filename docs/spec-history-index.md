@@ -553,6 +553,15 @@ Full budgets live in [spec-memory-budget.md](spec-memory-budget.md). For history
 
 ## 9. Privacy and security
 
+*(Task 27 status: `crates/terminal-history/src/privacy.rs` — `default_policy`
+exclude/redaction applied before hashing/storage for commands and opt-in
+output, `default_private_config` (`store_output = false`), `clear_history`
+removes DB + WAL/SHM (`terminal --clear-history --yes` in
+`apps/terminal/src/cli.rs`), `HistoryDiagnostics` counts-only rendering,
+`unix_mode` 0600/0700 assertions; tests in
+`crates/terminal-history/tests/privacy.rs` and
+`apps/terminal/tests/cli_clear_history.rs`.)*
+
 - **HIST-21** Local-only by default; nothing uploaded. File mode `0600`,
   directory `0700`.
 - **HIST-22** Redaction rules run before hashing/persistence (config list of
