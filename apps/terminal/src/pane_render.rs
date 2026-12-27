@@ -7,7 +7,7 @@
 //! here so they can be unit-tested headlessly with an `egui::Context`.
 
 use eframe::egui;
-use terminal_core::{Color, Terminal, CONTINUATION};
+use terminal_core::{Attrs, Color, Terminal, CONTINUATION};
 
 use crate::pane_tree::{PaneId, PaneRect};
 
@@ -142,12 +142,103 @@ pub fn paint_pane(
     focused: bool,
     header: Option<&str>,
 ) -> usize {
+    let mut scratch = crate::render_scratch::RenderScratch::new();
+    paint_pane_with_scratch(
+        painter,
+        rect,
+        terminal,
+        metrics,
+        focused,
+        header,
+        &mut scratch,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flush_run(
+    painter: &egui::Painter,
+    scratch: &mut crate::render_scratch::RenderScratch,
+    rect: egui::Rect,
+    metrics: CellMetrics,
+    font: &egui::FontId,
+    row: usize,
+    start: usize,
+    end: usize,
+    style: (Color, Color, Attrs),
+    non_space: usize,
+    painted: &mut usize,
+) {
+    let len = end.saturating_sub(start);
+    if len == 0 {
+        return;
+    }
+    let attrs = style.2;
+    let fg = resolve_color(style.0, DEFAULT_FG, attrs.bold);
+    let bg = resolve_color(style.1, DEFAULT_BG, false);
+    let (fg, bg) = if attrs.reverse { (bg, fg) } else { (fg, bg) };
+    let run_rect = egui::Rect::from_min_size(
+        metrics.cell_pos(rect, row, start),
+        egui::vec2(metrics.char_width * len as f32, metrics.line_height),
+    );
+    if bg != DEFAULT_BG || attrs.reverse {
+        painter.rect_filled(run_rect, 0.0, bg);
+    }
+    if non_space > 0 && !attrs.hidden {
+        let at = metrics.cell_pos(rect, row, start);
+        painter.text(
+            at,
+            egui::Align2::LEFT_TOP,
+            &scratch.run_text,
+            font.clone(),
+            fg,
+        );
+        *painted += non_space;
+    }
+    if attrs.underline {
+        let y = run_rect.bottom() - 1.0;
+        painter.line_segment(
+            [
+                egui::pos2(run_rect.left(), y),
+                egui::pos2(run_rect.right(), y),
+            ],
+            egui::Stroke::new(1.0, fg),
+        );
+    }
+    if attrs.strike {
+        let y = run_rect.center().y;
+        painter.line_segment(
+            [
+                egui::pos2(run_rect.left(), y),
+                egui::pos2(run_rect.right(), y),
+            ],
+            egui::Stroke::new(1.0, fg),
+        );
+    }
+    scratch.run_text.clear();
+}
+
+/// Paint one pane's grid using reusable row-run buffers (MEM-5): cells are
+/// borrowed row by row, grouped into same-style runs written into the reused
+/// `scratch.run_text` buffer and laid out once per run (not once per cell).
+/// Returns the number of glyphs painted.
+pub fn paint_pane_with_scratch(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    terminal: &Terminal,
+    metrics: CellMetrics,
+    focused: bool,
+    header: Option<&str>,
+    scratch: &mut crate::render_scratch::RenderScratch,
+) -> usize {
     painter.rect_filled(rect, 0.0, DEFAULT_BG);
     let font = egui::FontId::monospace(metrics.line_height * 0.82);
     let mut painted = 0usize;
     let rows = terminal.rows().min(metrics.grid_size(rect).0);
     let cols = terminal.cols().min(metrics.grid_size(rect).1);
     for row in 0..rows {
+        let mut run_start = 0usize;
+        let mut run_style: Option<(Color, Color, Attrs)> = None;
+        let mut run_non_space = 0usize;
         for col in 0..cols {
             let Some(cell) = terminal.cell(row, col) else {
                 continue;
@@ -155,41 +246,46 @@ pub fn paint_pane(
             if cell.ch == CONTINUATION {
                 continue;
             }
-            let at = metrics.cell_pos(rect, row, col);
-            let glyph_rect =
-                egui::Rect::from_min_size(at, egui::vec2(metrics.char_width, metrics.line_height));
-            let attrs = cell.attrs;
-            let fg = resolve_color(cell.fg, DEFAULT_FG, attrs.bold);
-            let bg = resolve_color(cell.bg, DEFAULT_BG, false);
-            let (fg, bg) = if attrs.reverse { (bg, fg) } else { (fg, bg) };
-            if bg != DEFAULT_BG || attrs.reverse {
-                painter.rect_filled(glyph_rect, 0.0, bg);
+            let style = (cell.fg, cell.bg, cell.attrs);
+            if run_style != Some(style) {
+                if let Some(previous) = run_style {
+                    flush_run(
+                        painter,
+                        scratch,
+                        rect,
+                        metrics,
+                        &font,
+                        row,
+                        run_start,
+                        col,
+                        previous,
+                        run_non_space,
+                        &mut painted,
+                    );
+                    run_non_space = 0;
+                }
+                run_style = Some(style);
+                run_start = col;
             }
-            if cell.ch == ' ' || attrs.hidden {
-                continue;
+            if cell.ch != ' ' {
+                run_non_space += 1;
             }
-            painter.text(at, egui::Align2::LEFT_TOP, cell.ch, font.clone(), fg);
-            painted += 1;
-            if attrs.underline {
-                let y = glyph_rect.bottom() - 1.0;
-                painter.line_segment(
-                    [
-                        egui::pos2(glyph_rect.left(), y),
-                        egui::pos2(glyph_rect.right(), y),
-                    ],
-                    egui::Stroke::new(1.0, fg),
-                );
-            }
-            if attrs.strike {
-                let y = glyph_rect.center().y;
-                painter.line_segment(
-                    [
-                        egui::pos2(glyph_rect.left(), y),
-                        egui::pos2(glyph_rect.right(), y),
-                    ],
-                    egui::Stroke::new(1.0, fg),
-                );
-            }
+            scratch.run_text.push(cell.ch);
+        }
+        if let Some(style) = run_style {
+            flush_run(
+                painter,
+                scratch,
+                rect,
+                metrics,
+                &font,
+                row,
+                run_start,
+                cols,
+                style,
+                run_non_space,
+                &mut painted,
+            );
         }
     }
     if focused {

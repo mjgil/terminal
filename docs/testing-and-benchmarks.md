@@ -80,6 +80,20 @@ user manager): run `terminal --memory-max 256M`, confirm
 killed while the calling shell survives; run without the session bus and
 confirm exit 1 with the refusal message. Not run in the CI sandbox.
 
+## Render/latency method (task 41)
+
+`crates/tests/memory_render.rs` (run with
+`cargo test --release -p terminal --test memory_render -- --nocapture`) installs
+a counting global allocator and paints a 24×80 pane with mixed-style rows
+through `paint_pane_with_scratch` for 6 frames (1 warm-up + 5 measured). The
+recorded result on the Linux release runner (2026-12-26):
+`painted=819 allocs/frame=[166, 161, 161, 161, 161]` — allocations per frame
+are flat after warm-up and far below the number of painted glyphs (one layout
+per same-style run, not per cell). The test fails if the last frame's
+allocation count exceeds the first by more than a small slack. The 8-pane
+flood loop and manual smoothness check were not runnable in the headless
+sandbox and remain for the task 43/55 acceptance evidence.
+
 ## Recorded baselines
 
 - 2026-12-26 (Linux, release profile): `lifecycle_cycles` with

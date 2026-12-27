@@ -192,6 +192,18 @@ open/close cycles with zero live readers and stack accounting.
   visible buffer; no per-frame `String`/`Vec` allocation per cell; reuse buffers
   for input bytes, formatter output and search; bound glyph atlas (B8) and clear
   per-frame UI temporaries.
+  *(Task 41 status: `apps/terminal/src/render_scratch.rs` — `RenderScratch`
+  reusable input/drain/run/search/status/row buffers with `frame_begin`
+  (clears lengths, keeps capacity) and `frame_end` (clears per-frame
+  temporaries); `GlyphAtlas` byte-budgeted LRU at `GLYPH_ATLAS_BUDGET_BYTES`
+  (32 MiB, B8) using `ByteBudgetCache` admission (oversized glyphs refused
+  before clone, `shrink_to_percent`, `clear`); `row_runs` same-style grouping;
+  `pane_render::paint_pane_with_scratch` borrows rows, fills the reused run
+  buffer and paints one layout call per run instead of per cell. Allocation
+  evidence: `tests/memory_render.rs` counting allocator reports
+  `painted=819 allocs/frame=[166, 161, 161, 161, 161]` — allocations stay flat
+  across frames and are far below painted glyphs; manual smoothness check not
+  possible in the headless sandbox.)*
 - **MEM-6 (scrollback + history ring)** Scrollback lives in the bounded ring
   representation (B3); a full line is stored once (no duplicate viewport copy);
   resizing discards/reflows within the cap; closing a pane frees grid, scrollback,
