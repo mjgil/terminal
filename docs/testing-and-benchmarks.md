@@ -194,11 +194,11 @@ release build:
 - **4 h 8-pane soak** (`TERMINAL_SOAK_4H=1 cargo test --release -p terminal
   --test memory_soak eight_pane_flood`): the env gate is wired in
   `soak_seconds()` (4 h with `TERMINAL_SOAK_4H=1`, 60 s with `TERMINAL_SOAK=1`,
-  2 s default). Receipt (see the task row for the exact numbers): wall time
-  4 h, RSS first/last, post-warm-up slope and sample count printed by the test
-  (`8-pane flood: first_rss=... last_rss=... samples=... warmup_dropped=...
-  head_mean=... tail_mean=... slope_bytes_per_sample=...`) and recorded in the
-  task evidence.
+  2 s default). The test prints `8-pane flood: first_rss=... last_rss=...
+  samples=... warmup_dropped=... head_mean=... tail_mean=...
+  slope_bytes_per_sample=...` and asserts the post-warm-up tail mean stays
+  within 1 MiB of the head mean when `TERMINAL_SOAK_4H=1` is set. The recorded
+  receipt is filled in below once the 4 h run completes.
 - **1M-line / 100k-command history workload** (`TERMINAL_HISTORY_1M=1
   cargo test --release -p terminal-history --test history_workload --
   --nocapture`): fills a store with 1,000,000 output lines + 100,000 commands,
