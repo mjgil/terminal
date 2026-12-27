@@ -39,6 +39,9 @@ impl StartLocation {
         if raw == "home" {
             return Ok(Self::Home);
         }
+        if raw == "~" {
+            return Ok(Self::Home);
+        }
         if let Some(rest) = raw.strip_prefix("~/") {
             return Ok(Self::HomeRelative(rest.to_string()));
         }

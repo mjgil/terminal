@@ -88,6 +88,18 @@ A `tabset` layout containing splits is refused on save (use
 `kind = "multipane"`). Writes are atomic (temp file + fsync + rename, mode
 `0600`, directory `0700`) and preserve the other layouts in the file.
 
+## Starting-location and launch semantics (task 33)
+
+Resolution order: pane `start_location` → profile `start_location` → inherit
+(active pane cwd → invoking cwd → `$HOME`). Literal expansion only (`~`,
+`home`, absolute, relative against the invoking cwd); no shell is invoked and
+`$VAR` is not expanded; `ssh://` is rejected. Missing directories warn and
+fall back (or abort the whole launch with `--strict-start-locations`).
+
+`command` argv[0] is resolved via `PATH` (missing program → failed pane);
+`env` merges inherited → profile → pane; `hold = true` (default) keeps the
+pane with an exit banner after exit, `hold = false` closes the pane.
+
 ## Implementation
 
 `crates/terminal-config/src/{layouts.rs,validate.rs,schema.rs}`;

@@ -12,6 +12,7 @@
 //! in by the later layout tasks.
 
 mod error;
+mod launch;
 mod layouts;
 mod profiles;
 mod resolution;
@@ -21,6 +22,10 @@ mod terminal_toml;
 mod validate;
 
 pub use error::{ConfigError, LayoutError};
+pub use launch::{
+    build_launch_plan, exit_behavior, merged_env, resolve_location, resolve_program, ExitBehavior,
+    LaunchOptions, LocationSource, PaneLaunch,
+};
 pub use layouts::{
     default_layouts_path, default_layouts_path_under, default_terminal_config_path, load_layouts,
     parse_layouts, resolve_active_pane, resolve_start, PanePath, PathStep, ResolvedStart,

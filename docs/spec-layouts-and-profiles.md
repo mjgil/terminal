@@ -221,6 +221,15 @@ use inherit at launch.
 
 ## 4. Starting location resolution
 
+*(Task 33 status: `crates/terminal-config/src/launch.rs` — `resolve_location`
+(explicit pane > profile > inherit; literal `~`/`home`/absolute/relative;
+missing dir warning+fallback or strict abort; `ssh://` rejected),
+`merged_env` (inherited → profile → pane), `resolve_program` (argv[0] via
+PATH; `None` when missing), `exit_behavior` (`hold` default true),
+`build_launch_plan` (all panes resolved before any spawn); tests in
+`crates/terminal-config/tests/launch.rs`; examples in
+[user-guide/layouts.md](user-guide/layouts.md).)*
+
 `start_location` is optional. Resolution order for a pane:
 
 1. Explicit pane `start_location` in the layout/CLI.

@@ -42,6 +42,8 @@ crates/terminal-config     layouts.toml/terminal.toml schema v1, no UI, no PTY
   src/terminal_toml.rs     terminal.toml loader, ProfileSet, validation,
                            profile > inherit start-location precedence
   src/resolution.rs        StartLocation parsing + resolution
+  src/launch.rs            starting-location resolution, profile launch plan,
+                           env merge, argv[0] PATH resolution, hold behavior
   src/layouts.rs           layouts.toml parse, active_pane path resolution,
                            per-OS default paths
   src/validate.rs          strict structural validation
