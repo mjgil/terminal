@@ -146,6 +146,25 @@ has none of the apps installed — `scripts/daily-driver.sh` prints SKIP):
 | zoom | `Ctrl+Shift+Z` in each app then again | TUI reflows to the full tab and back |
 | isolation | type in one of two split panes | only the focused pane receives input |
 
+## Manual checklist results (task 57)
+
+Real-PTY integration run (`apps/terminal/tests/real_apps.rs`, Darwin arm64
+workstation, Apple M2, macOS 27.0.1; `cargo test --release -p terminal --test
+real_apps`):
+
+| App | Steps run | Observation | Result |
+| --- | --- | --- | --- |
+| `vim` 9.1 | open a UTF-8 file with CJK text, answer DSR/CPR, `:q!` | alternate screen entered; file rows drawn; main screen restored on quit | pass |
+| `htop` 3.5.3 | `--no-color`, F5 refresh, scroll one row, `q` | alternate screen + CPU/Mem header; header intact after F5/scroll; main screen restored | pass |
+| `tmux` 3.8 | private socket, status-right `TITLE`, type `echo TMUX_OK` | tmux screen drawn; typed command echoed in the pane; socket/server cleaned up | pass |
+| `less` 668 | `/term`, `G`, `q` | reverse-video highlight on the match; `(END)` marker; pager exits | pass |
+
+The harness skips any app that is not installed, so it stays green on CI
+sandboxes; `scripts/daily-driver.sh` prints which apps are present. The CJK
+row is laid out by vim itself; the wide-character cell layout is covered by
+`crates/terminal-core/tests/daily_driver.rs`
+(`vim_wide_characters_in_alternate_screen`).
+
 ## Environment variables
 
 | Variable | Effect |
