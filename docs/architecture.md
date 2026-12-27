@@ -10,6 +10,9 @@ crates/terminal-history    SQLite WAL/FTS5 history store, no UI, no PTY
   src/lib.rs               HistoryStore, normalize_text, text_hash
   src/config.rs            HistoryConfig (output capture defaults off)
   src/entry.rs             EntryKind, HistoryEntry
+  src/capture.rs           command-capture pipeline: OSC 133 windows,
+                           fallback submitted lines, 16 KiB truncation, UTC
+                           timestamps, normalized SHA-256, exclude/redaction
   src/error.rs             HistoryError
   src/query.rs             HistoryQuery, HistoryPage, HistoryScope
   src/retention.rs         retention chunk/shutdown constants

@@ -110,7 +110,7 @@ by the parser.
 | --- | --- | --- |
 | `0;title` / `2;title` | Control chars stripped, trimmed, bounded by the 8 KiB small-OSC cap | `title()` |
 | `8;params;uri` | Interned in `HyperlinkTable`: `id u32`, URI ≤ 2 KiB, params ≤ 256 B (only `id` kept; unknown params counted), max 4096 entries or 1 MiB (oldest unreferenced evicted, drops counted); identical URI+params reuse the entry; per-row spans `(start_col,end_col,hyperlink_id)` follow wrapped lines and wide cells; cleared on screen clear (`CSI 2J`), reset (`ESC c`) and alternate-screen switch; empty URI closes the link | `hyperlinks()`, `take_hyperlink_event()`/`take_hyperlink_events()` |
-| `133;A|B|C|D[;exit[;duration_ms]]` | Shell-integration marks parsed | `last_prompt_mark()`, `take_prompt_mark()` |
+| `133;A|B|C|D[;exit[;duration_ms]]` | Shell-integration marks parsed; `terminal-history` `CommandCapture` turns `A/C/D` windows into bounded command entries (task 21) | `last_prompt_mark()`, `take_prompt_mark()`; `capture::CommandCapture` |
 | `52;sel;base64` | Write surfaced as `ClipboardEvent::Write` (payload bounded by `clipboard_max_bytes`) | `take_clipboard_event()` |
 | `52;sel;?` | Read query denied by default (`osc_refused` counter); surfaced as `ClipboardEvent::ReadQuery` only when `allow_clipboard_read` is set | `take_clipboard_event()` |
 | other | Ignored, `discarded().osc_unknown` incremented | — |

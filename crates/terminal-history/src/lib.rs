@@ -15,6 +15,7 @@
 //! bounded writer queue are filled in by the history tasks (see
 //! `docs/task-list-2026-12-26-r2.md`).
 
+mod capture;
 mod config;
 mod entry;
 mod error;
@@ -23,6 +24,11 @@ mod retention;
 mod schema;
 mod store;
 
+pub use capture::{
+    format_ts_utc, normalized_hash, now_epoch_ms, prepare_command, truncate_with_marker,
+    CaptureContext, CapturedCommand, CommandCapture, CommandRecord, PromptMarkKind, TextPolicy,
+    TRUNCATION_MARKER,
+};
 pub use config::HistoryConfig;
 pub use entry::{EntryKind, HistoryEntry};
 pub use error::HistoryError;

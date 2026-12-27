@@ -96,6 +96,15 @@ closed_at     TEXT                               (pane closed time, nullable)
 
 ### 3.2 Capturing rules
 
+*(Task 21 status: `crates/terminal-history/src/capture.rs` implements the
+command-capture pipeline — `CommandCapture::on_mark` for OSC 133 `A/C/D;exit`
+windows (exit code + duration), `on_submitted_line` fallback when no shell
+integration is seen, `truncate_with_marker` at `command_max_bytes` (16 KiB),
+`format_ts_utc` fixed-width UTC with ms, `text_hash`/`normalized_hash`
+(normalized SHA-256), `TextPolicy` exclude/redaction applied before hashing
+and storage, and `prepare_command` returns `None` when `enabled = false`;
+tests in `crates/terminal-history/tests/capture.rs`.)*
+
 - **HIST-1 Command capture:** prefer OSC 133 marks dispatched from
   `terminal-core`; when shell integration is not installed, capture the line(s)
   the user sends to the PTY on Enter as a `command` entry (bounded to

@@ -49,6 +49,16 @@ File mode `0600`, directory `0700`. Implemented in
   `HistoryStore::recovered_from` records the quarantined path. Corrupt DBs
   never fail startup.
 
+## Entry/hash fields (task 21)
+
+Command entries are built by `crates/terminal-history/src/capture.rs`:
+`text_hash` is the 32-byte SHA-256 of the normalized text (trailing `\r`,
+spaces and tabs stripped via `normalize_text`; internal whitespace and case
+kept); `ts_utc`/`first_ts_utc` are fixed-width `YYYY-MM-DDTHH:MM:SS.sssZ`
+(`format_ts_utc`); `seq` is per pane; `text` is truncated to
+`command_max_bytes` (16 KiB) with a `…` marker; exclude patterns and redactions
+are applied **before** hashing and storage.
+
 ## Tests
 
 `crates/terminal-history/tests/store_schema.rs`: pragmas/migrations, FTS
