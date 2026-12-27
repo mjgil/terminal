@@ -189,13 +189,28 @@ Recorded run (Linux aarch64 release, 2026-12-26):
   (`vim`, `htop`, `tmux`, `less`) report SKIP because the CI sandbox has none
   of them installed.
 
-Not runnable in this sandbox (recorded honestly for a workstation run):
-macOS acceptance lane (VoiceOver/AT-SPI2 tree checks, `install-apps.sh`
-bundle/notarization), real `vim`/`htop`/`tmux`/`less` manual observations,
-4-hour soak (`TERMINAL_SOAK_4H=1`), the 1M-line/100k-command history workload
-(`TERMINAL_HISTORY_LONG=1`), and disposable-host `--memory-max` cgroup
-enforcement. The procedures for each are documented in this file and
-`docs/release-and-packaging.md`.
+Recorded run (macOS Darwin arm64 release, 2026-12-27, commit `f3949d6`;
+Apple M2, macOS 27.0.1):
+
+- gate: `cargo fmt --all --check` clean; `cargo clippy --release --workspace
+  --all-targets -- -D warnings` clean; workspace tests green (436 passed, 0
+  failed); `bans ok, licenses ok, sources ok`; `reuse lint` compliant (REUSE
+  3.3); `check-docs: 27 files, links OK`.
+- soak fast: ok (search p95 over 50,000 rows: 6.13 ms); CLI docs verification:
+  `verify-cli-docs: all checks passed`; user guide verification:
+  `verify-user-guide: all examples passed`.
+- disposable install/uninstall: `install ok`, `config reset ok`, `history
+  reset ok`, `uninstall ok`.
+- `scripts/daily-driver.sh`: fast automated subset green; the four manual apps
+  are present on this workstation (`/usr/bin/vim`, `htop`, `tmux`,
+  `/usr/bin/less`) and reported MANUAL for the manual checklist (task 57).
+
+The macOS lane now has an automated receipt. Still outstanding for real
+hardware (tasks 57-60): manual observations for the four real apps, the 4-hour
+soak (`TERMINAL_SOAK_4H=1`), the 1M-line/100k-command history workload
+(`TERMINAL_HISTORY_LONG=1`), and the Linux `--memory-max` cgroup trial (plus
+the macOS RSS-watchdog validation). The procedures for each are documented in
+this file and `docs/release-and-packaging.md`.
 
 ## Recorded baselines and thresholds
 
