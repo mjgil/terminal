@@ -306,6 +306,20 @@ single `LevelEvent` per level change with the §5.2 ladder actions and
 
 ### 5.3 Optional launcher hard cap (opt-in, systemd-user Linux only in v1)
 
+*(Task 40 status: `apps/terminal/src/memory_max.rs` — `parse_memory_size`
+(K/M/G suffixes), `SystemdProbe::check` refusing `NotLinux`/
+`MissingSessionBus`/`MissingUserManager`/`MissingMemoryController` with clear
+messages and **no silent fallback**, `build_systemd_run_args`
+(`systemd-run --user --scope -p MemoryHigh` (90 %) `-p MemoryMax -p
+MemorySwapMax=0 -p TasksMax=256 -p OOMPolicy=kill`, `--setenv` for
+`FORWARDED_ENV` incl. `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`,
+`XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, `XDG_CURRENT_DESKTOP`,
+`AT_SPI_BUS_ADDRESS`), `verify_cgroup_files` (memory.max/high/swap/pids),
+macOS `RssWatchdog` (100 ms sampled RSS, labelled not an address-space bound);
+`terminal --memory-max SIZE` in `cli.rs`/`main.rs`. Tests in
+`apps/terminal/tests/memory_max.rs`; the disposable-host over-budget trial is
+not run in this sandbox and remains for the task 55 acceptance evidence.)*
+
 - **Linux v1 scope:** `terminal --memory-max 512M` is supported only when a
   systemd **user manager** with delegated cgroup v2 memory controller and the
   session D-Bus are available. Launch the app inside a dedicated transient user

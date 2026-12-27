@@ -20,6 +20,11 @@ pub enum Mode {
     MemoryReport {
         json: bool,
     },
+    /// `--memory-max SIZE`: launch under the optional hard cap (task 40).
+    /// `Err` carries a usage error (invalid size).
+    MemoryMax {
+        size: Result<u64, String>,
+    },
     /// `--clear-history`: remove the history database and its WAL/SHM
     /// sidecars, then exit (task 27). Confirmation is required unless the
     /// `--yes` flag is also passed on a TTY.
@@ -62,15 +67,27 @@ pub fn parse(args: impl Iterator<Item = String>) -> Mode {
     let mut confirmed = false;
     let mut memory_report = false;
     let mut json = false;
-    for arg in &list {
-        match arg.as_str() {
+    let mut memory_max: Option<String> = None;
+    let mut index = 0;
+    while index < list.len() {
+        match list[index].as_str() {
             "--check" => mode = Mode::Check,
             "--clear-history" => clear = true,
             "--yes" => confirmed = true,
             "--memory-report" => memory_report = true,
             "--json" => json = true,
+            "--memory-max" => {
+                index += 1;
+                memory_max = Some(list.get(index).cloned().unwrap_or_default());
+            }
             _ => {}
         }
+        index += 1;
+    }
+    if let Some(raw) = memory_max {
+        return Mode::MemoryMax {
+            size: crate::memory_max::parse_memory_size(&raw),
+        };
     }
     if memory_report {
         return Mode::MemoryReport { json };
@@ -113,6 +130,10 @@ LAYOUTS:
         --layouts-file PATH        Alternate layouts.toml location
         --memory-report            Print process memory metrics and component
                                    counters (add --json for JSON output)
+        --memory-max SIZE          Launch inside a systemd user scope with
+                                   MemoryMax=SIZE (Linux; requires a systemd
+                                   user manager + cgroup v2 memory delegation
+                                   + session bus; refused otherwise)
 
 ENVIRONMENT:
     SHELL            Shell to spawn (default: /bin/sh)

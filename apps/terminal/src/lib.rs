@@ -16,6 +16,7 @@ pub mod layout_cli_args;
 pub mod layout_launch;
 pub mod lifecycle;
 pub mod memory;
+pub mod memory_max;
 pub mod osc_bind;
 pub mod pane_render;
 pub mod pane_tree;

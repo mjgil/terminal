@@ -116,6 +116,7 @@ pub fn parse_layout_args(args: &[String]) -> Result<Option<ParsedCli>, String> {
                             | "--help"
                             | "--version"
                             | "--memory-report"
+                            | "--memory-max"
                             | "--json"
                     )
                 {
@@ -131,7 +132,7 @@ pub fn parse_layout_args(args: &[String]) -> Result<Option<ParsedCli>, String> {
     // bare `--yes`) as unknown-to-layout and return None.
     if args
         .iter()
-        .any(|arg| arg == "--clear-history" || arg == "--memory-report")
+        .any(|arg| arg == "--clear-history" || arg == "--memory-report" || arg == "--memory-max")
     {
         return Ok(None);
     }

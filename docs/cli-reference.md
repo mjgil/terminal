@@ -52,6 +52,18 @@ size, the 256 MiB soft budget, the pressure level (`normal`/`elevated`/
 scrollback, pane metadata, PTY queue, history, cache, UI buffers, thread
 stacks). `--json` emits the same values as one JSON object. Exit code 0.
 
+## `--memory-max SIZE` (task 40)
+
+Optional launcher hard cap. On Linux it requires a systemd **user manager**
+with delegated cgroup v2 memory controller and a session bus
+(`DBUS_SESSION_BUS_ADDRESS` + `$XDG_RUNTIME_DIR/systemd/private`): the app is
+started via `systemd-run --user --scope` with `MemoryHigh=90 % of Max`,
+`MemoryMax=SIZE`, `MemorySwapMax=0`, `TasksMax=256`, `OOMPolicy=kill`; the
+calling shell stays outside the unit and GUI/session env vars are forwarded.
+When the requirements are missing, `--memory-max` refuses with a clear message
+and exit 1 — there is no silent fallback. Invalid sizes exit 2. macOS uses a
+100 ms sampled physical-RSS watchdog (not an address-space bound).
+
 ## Other flags
 
 | Flag | Meaning |

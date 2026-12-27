@@ -67,6 +67,19 @@ labelled as used memory). Example (Linux aarch64 release, idle-1-pane,
 2026-12-26): RSS 2,793,472 B, peak 2,793,472 B, virtual 15,056,896 B,
 pressure `normal`, 1 thread.
 
+## `--memory-max` procedure (task 40)
+
+Unit checks (`apps/terminal/tests/memory_max.rs`) cover size parsing, the
+systemd-run argument builder (MemoryHigh < MemoryMax, MemorySwapMax=0,
+TasksMax, OOMPolicy=kill, env forwarding), refusal reasons for every missing
+requirement, cgroup-file verification and the macOS watchdog label/policy.
+Disposable-host verification procedure (manual, on a Linux VM with a systemd
+user manager): run `terminal --memory-max 256M`, confirm
+`/sys/fs/cgroup/user.slice/.../terminal-*.scope/memory.max` equals 256 MiB and
+`memory.high` is below it, drive the app over budget and confirm the scope is
+killed while the calling shell survives; run without the session bus and
+confirm exit 1 with the refusal message. Not run in the CI sandbox.
+
 ## Recorded baselines
 
 - 2026-12-26 (Linux, release profile): `lifecycle_cycles` with

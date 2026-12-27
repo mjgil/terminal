@@ -44,6 +44,17 @@ and `apps/terminal/src/osc_bind.rs` (`classify_uri`, `may_open_uri`,
   characters (`sanitize_title`); a user-pinned title overrides OSC titles
   (`TitleBinding::pin`/`unpin`).
 
+## Isolation of `--memory-max` launches (task 40)
+
+`terminal --memory-max SIZE` runs the app inside a transient systemd user
+scope (`MemoryHigh < MemoryMax`, `MemorySwapMax=0`, `TasksMax`, `OOMPolicy=kill`)
+while the caller shell stays outside the unit, so exhausting the budget kills
+only the scoped app, never the invoking shell. Requirements (user manager,
+delegated cgroup v2 memory controller, session bus) are verified before launch
+and the command refuses with a clear error when unavailable — no silent
+unscoped fallback. Only the listed GUI/session environment variables are
+forwarded into the scope.
+
 ## Log hygiene for memory pressure (task 39)
 
 Pressure transition logs (`apps/terminal/src/pressure.rs::format_transition`)

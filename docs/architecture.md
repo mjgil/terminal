@@ -69,6 +69,9 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/cache.rs             byte-budgeted LRU caches, admission refusal,
                            MEM-11 eviction order, pressure ladder actions,
                            live registry protection, thread budget
+  src/memory_max.rs        --memory-max launcher: size parsing, systemd scope
+                           args, requirement refusal, cgroup verification,
+                           macOS RSS watchdog
   src/memory.rs            memory counters, pressure level, --memory-report
   src/resize.rs            divider geometry/hit-test, ratio drag + clamp,
                            keyboard resize, equalize, zoom/unzoom layout
