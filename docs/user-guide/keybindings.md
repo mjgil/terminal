@@ -111,6 +111,16 @@ Keyboard input is always routed only to the focused pane.
 Note: zooming deliberately resizes the pane's grid and PTY, so running TUIs
 (`vim`, `less`, `tmux`) may reflow on zoom and unzoom.
 
+## Broadcast input (task 17)
+
+| Action | Input | Effect |
+| --- | --- | --- |
+| Toggle broadcast | `Ctrl+Shift+B` | Send keyboard input bytes to every pane in the active tab except excluded panes (off by default; resets on tab change) |
+| Exclude focused pane | `Ctrl+Shift+X` | Toggle the focused pane's exclusion from broadcast |
+| Indicator | status/tab bar | Shows broadcast active with the excluded-pane count |
+
+Tab-wide broadcast is the v1 scope; named broadcast groups are v1.1.
+
 ## Roadmap
 
 - `Cmd` equivalents on macOS, directional focus navigation (MP-4/§3.3),

@@ -266,6 +266,13 @@ the `stty size` test.)*
   toggle (`Ctrl/Cmd+Shift+B` default); when on, keyboard input bytes are written
   to every pane in the active tab except panes marked “excluded”; a persistent
   indicator shows broadcast is active; off by default and reset on tab change.
+  *(Task 17: implemented in `apps/terminal/src/broadcast.rs` — `BroadcastSet`
+  with `toggle`/`enable`/`disable`, `set_excluded`/`is_excluded`,
+  `reset_on_tab_change`, `on_pane_closed`, `targets(tab_panes, focused)`,
+  `indicator()`, and `plan_delivery`/`deliver` (bytes borrowed once, cloned
+  once per recipient); app wiring: `Ctrl+Shift+B` toggle, `Ctrl+Shift+X`
+  exclude focused pane, tab switch resets, closed panes removed; tests in
+  `apps/terminal/tests/broadcast.rs`. Named broadcast groups remain v1.1.)*
 
 ### 3.6 Input routing
 

@@ -81,6 +81,11 @@ documenting `Cell` size and a test asserting the 2 MiB cap trips before an
 unbounded line count. The displayed grid remains a dense `Cell` grid sized to
 the viewport only.
 
+**Broadcast memory note (task 17):** broadcast input clones the key byte
+buffer once per included pane recipient (`plan_delivery`/`deliver` borrow the
+bytes once); it does not accumulate per-pane buffers or per-byte copies, and the
+`BroadcastSet` holds only a bool plus a `BTreeSet<PaneId>` of exclusions.
+
 **Implementation note (task 7):** `crates/terminal-core/src/scrollback.rs`
 implements the frozen B3 representation: `ScrollbackLine { text, runs:
 Vec<StyleRun { len, fg, bg, attrs }>, width, wrapped }`, `ScrollbackRing`

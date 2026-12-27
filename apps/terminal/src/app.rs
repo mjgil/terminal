@@ -12,6 +12,7 @@ use std::time::Duration;
 use eframe::egui;
 use terminal_core::{ArrowKey, Terminal};
 
+use terminal::broadcast::{deliver, plan_delivery, BroadcastSet};
 use terminal::focus::{cycle, directional, route_wheel, Direction, FocusConfig, WheelTarget};
 use terminal::lifecycle::{CloseDecision, Lifecycle};
 use terminal::osc_bind::{paste_bytes, ImeState, Osc52Policy, TitleBinding};
@@ -76,6 +77,7 @@ pub struct TerminalApp {
     lifecycle: Lifecycle,
     confirm_close: Option<PaneId>,
     zoom: ZoomState,
+    broadcast: BroadcastSet,
     titles: std::collections::BTreeMap<PaneId, TitleBinding>,
     osc52: Osc52Policy,
 }
@@ -112,6 +114,7 @@ impl TerminalApp {
             lifecycle: Lifecycle::new(),
             confirm_close: None,
             zoom: ZoomState::default(),
+            broadcast: BroadcastSet::new(),
             titles: std::collections::BTreeMap::new(),
             osc52: Osc52Policy::default(),
         }
@@ -212,6 +215,7 @@ impl TerminalApp {
                 }
                 self.selection.on_pane_closed(target.0);
                 self.zoom.on_pane_closed(target);
+                self.broadcast.on_pane_closed(target);
                 self.lifecycle.remove(target);
                 self.tabs.remove(self.active_tab);
                 self.active_tab = self.active_tab.min(self.tabs.len().saturating_sub(1));
@@ -224,6 +228,7 @@ impl TerminalApp {
                 }
                 self.selection.on_pane_closed(target.0);
                 self.zoom.on_pane_closed(target);
+                self.broadcast.on_pane_closed(target);
                 self.lifecycle.remove(target);
             }
         }
@@ -253,8 +258,10 @@ impl TerminalApp {
 
     /// Switch to tab `index` if valid.
     pub fn select_tab(&mut self, index: usize) {
-        if index < self.tabs.len() {
+        if index < self.tabs.len() && index != self.active_tab {
             self.active_tab = index;
+            // Broadcast is off by default and resets on tab change (§3.5).
+            self.broadcast.reset_on_tab_change();
         }
     }
 
@@ -365,6 +372,14 @@ impl TerminalApp {
             Some("focus-next") => self.focus_cycle(true),
             Some("focus-prev") => self.focus_cycle(false),
             Some("equalize") => self.equalize_layout(),
+            Some("broadcast") => self.broadcast.toggle(),
+            Some("exclude-pane") => {
+                if let Some(tab) = self.tabs.get(self.active_tab) {
+                    let focused = tab.tree.focused;
+                    let excluded = self.broadcast.is_excluded(focused);
+                    self.broadcast.set_excluded(focused, !excluded);
+                }
+            }
             Some("zoom") => self.toggle_zoom(),
             _ => {}
         }
@@ -439,6 +454,8 @@ impl TerminalApp {
                                 egui::Key::C => action = Some("copy"),
                                 egui::Key::E => action = Some("equalize"),
                                 egui::Key::Z => action = Some("zoom"),
+                                egui::Key::B => action = Some("broadcast"),
+                                egui::Key::X => action = Some("exclude-pane"),
                                 egui::Key::Plus | egui::Key::Equals => action = Some("grow"),
                                 egui::Key::Minus => action = Some("shrink"),
                                 _ => {}
@@ -511,8 +528,61 @@ impl TerminalApp {
             _ => {}
         }
         if !bytes.is_empty() {
-            if let Some(pane) = self.sessions.pane_mut(session_index) {
-                pane.write(&bytes);
+            // Broadcast input (§3.5): when enabled, write the key bytes to
+            // every included pane in the active tab; otherwise only the
+            // focused pane. Bytes are copied once per recipient.
+            let targets = if self.broadcast.enabled() {
+                let (pane_list, sessions): (Vec<PaneId>, Vec<(PaneId, usize)>) = self
+                    .tabs
+                    .get(self.active_tab)
+                    .map(|tab| {
+                        (
+                            tab.tree.panes(),
+                            tab.panes
+                                .iter()
+                                .map(|(pane, view)| (*pane, view.session))
+                                .collect(),
+                        )
+                    })
+                    .unwrap_or_default();
+                let _ = pane_list;
+                let plan = plan_delivery(
+                    &self.broadcast,
+                    &sessions.iter().map(|(pane, _)| *pane).collect::<Vec<_>>(),
+                    focused,
+                    &bytes,
+                );
+                let mut session_targets = Vec::new();
+                for pane in plan.recipients {
+                    if let Some((_, session)) = sessions.iter().find(|(p, _)| *p == pane) {
+                        session_targets.push(*session);
+                    }
+                }
+                let delivery = terminal::broadcast::BroadcastDelivery {
+                    bytes: &bytes,
+                    recipients: session_targets
+                        .iter()
+                        .map(|session| PaneId(*session as u64))
+                        .collect(),
+                };
+                let mut sent = 0usize;
+                sent += deliver(&delivery, |session_id, data| {
+                    if let Some(pane) = self.sessions.pane_mut(session_id.0 as usize) {
+                        pane.write(data);
+                        true
+                    } else {
+                        false
+                    }
+                });
+                let _ = sent;
+                None
+            } else {
+                Some(session_index)
+            };
+            if let Some(session_index) = targets {
+                if let Some(pane) = self.sessions.pane_mut(session_index) {
+                    pane.write(&bytes);
+                }
             }
             // Typing returns the viewport to the live tail (MP-8).
             self.scroll_focused_on_typing();
