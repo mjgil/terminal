@@ -21,6 +21,7 @@ use terminal::pane_render::{
 use terminal::pane_tree::{IdGen, PaneId, SplitAction, SplitAxis, TabTree};
 use terminal::scrollback_paint::paint_scrollback;
 use terminal::scrollback_view::ScrollbackView;
+use terminal::selection::SelectionState;
 use terminal::session_manager::SessionManager;
 
 const ROWS: usize = 24;
@@ -69,6 +70,7 @@ pub struct TerminalApp {
     focus: FocusConfig,
     last_container: egui::Rect,
     ime: ImeState,
+    selection: SelectionState,
     titles: std::collections::BTreeMap<PaneId, TitleBinding>,
     osc52: Osc52Policy,
 }
@@ -101,6 +103,7 @@ impl TerminalApp {
                 egui::vec2(800.0, 600.0),
             ),
             ime: ImeState::default(),
+            selection: SelectionState::default(),
             titles: std::collections::BTreeMap::new(),
             osc52: Osc52Policy::default(),
         }
@@ -175,6 +178,7 @@ impl TerminalApp {
                 if let Some(view) = tab.panes.remove(&target) {
                     self.sessions.close_pane(view.session);
                 }
+                self.selection.on_pane_closed(target.0);
                 self.tabs.remove(self.active_tab);
                 self.active_tab = self.active_tab.min(self.tabs.len().saturating_sub(1));
             }
@@ -184,6 +188,7 @@ impl TerminalApp {
                 if let Some(view) = tab.panes.remove(&target) {
                     self.sessions.close_pane(view.session);
                 }
+                self.selection.on_pane_closed(target.0);
             }
         }
     }
@@ -207,6 +212,25 @@ impl TerminalApp {
     pub fn select_tab(&mut self, index: usize) {
         if index < self.tabs.len() {
             self.active_tab = index;
+        }
+    }
+
+    /// Copy the current selection of the focused pane to the system
+    /// clipboard (bounded to 1 MiB).
+    fn copy_selection_to_clipboard(&mut self, ctx: &egui::Context) {
+        let Some(tab) = self.tabs.get(self.active_tab) else {
+            return;
+        };
+        let Some(sel) = self.selection.current().copied() else {
+            return;
+        };
+        let Some(view) = tab.panes.get(&tab.tree.focused) else {
+            return;
+        };
+        let terminal = &view.terminal;
+        if let Some(text) = terminal::selection::selected_text(terminal, &sel) {
+            let bounded = terminal::selection::bound_copy(&text);
+            ctx.copy_text(bounded);
         }
     }
 
@@ -291,6 +315,13 @@ impl TerminalApp {
         ctx.input(|input| {
             for event in &input.events {
                 match event {
+                    egui::Event::Key {
+                        key: egui::Key::Escape,
+                        pressed: true,
+                        ..
+                    } => {
+                        self.selection.clear();
+                    }
                     egui::Event::Text(text) => {
                         // IME commit replaces the preedit; typed text clears it.
                         if !self.ime.preedit_text().is_empty() {
@@ -331,6 +362,7 @@ impl TerminalApp {
                                 egui::Key::ArrowDown => action = Some("focus-down"),
                                 egui::Key::N => action = Some("focus-next"),
                                 egui::Key::P => action = Some("focus-prev"),
+                                egui::Key::C => action = Some("copy"),
                                 _ => {}
                             }
                             continue;
@@ -385,6 +417,7 @@ impl TerminalApp {
             }
             Some("page-up") => self.scroll_focused(true, terminal::scrollback_view::PAGE_LINES),
             Some("page-down") => self.scroll_focused(false, terminal::scrollback_view::PAGE_LINES),
+            Some("copy") => self.copy_selection_to_clipboard(ctx),
             Some("scroll-home") => self.scroll_focused_to_end(true),
             Some("scroll-end") => self.scroll_focused_to_end(false),
             Some("focus-left") => self.focus_direction(Direction::Left),
@@ -505,7 +538,11 @@ impl TerminalApp {
                 continue;
             };
             let (rows, cols) = self.metrics.grid_size(rect);
+            let size_before = (view.terminal.rows(), view.terminal.cols());
             view.resize(&mut self.sessions, rows, cols);
+            if size_before != (view.terminal.rows(), view.terminal.cols()) {
+                self.selection.on_resize();
+            }
             let is_focused = pane_id == focused;
             let title = self
                 .titles
@@ -558,6 +595,39 @@ impl TerminalApp {
             );
             if response.clicked() {
                 clicked_pane = Some(pane_id);
+            }
+            // Selection (MP-9): drag cell selection, double-click word,
+            // triple-click line; plain click clears the previous selection.
+            let clicks = if response.double_clicked() {
+                2
+            } else if response.triple_clicked() {
+                3
+            } else {
+                1
+            };
+            if response.drag_started() {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    let cell = cell_at(pos, rect, self.metrics);
+                    self.selection.begin(pane_id.0, cell.0, cell.1, clicks);
+                }
+            }
+            if response.dragged() {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    let cell = cell_at(pos, rect, self.metrics);
+                    self.selection.drag_to(cell.0, cell.1);
+                }
+            }
+            if response.drag_stopped() {
+                self.selection.end_drag();
+            }
+            if response.clicked() && clicks > 1 {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    let cell = cell_at(pos, rect, self.metrics);
+                    self.selection.begin(pane_id.0, cell.0, cell.1, clicks);
+                }
+            } else if response.clicked() && !self.selection.dragging() {
+                // A plain click clears any previous selection.
+                self.selection.on_click();
             }
             if self.focus.focus_follows_mouse && response.hovered() {
                 hovered_pane = Some(pane_id);
@@ -619,6 +689,16 @@ impl eframe::App for TerminalApp {
 
         ctx.request_repaint_after(Duration::from_millis(16));
     }
+}
+
+fn cell_at(pos: egui::Pos2, rect: egui::Rect, metrics: CellMetrics) -> (usize, usize) {
+    let col = ((pos.x - rect.left() - metrics.padding) / metrics.char_width)
+        .floor()
+        .max(0.0) as usize;
+    let row = ((pos.y - rect.top() - metrics.padding) / metrics.line_height)
+        .floor()
+        .max(0.0) as usize;
+    (row, col)
 }
 
 fn paint_focus_border_for_pane(painter: &egui::Painter, rect: egui::Rect, focused: bool) {

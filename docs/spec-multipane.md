@@ -107,7 +107,15 @@ Requirements:
   **write** is allowed up to `clipboard_max_bytes` (default 1 MiB) and
   **read/query (`?`) is denied by default**; both configurable
   (`clipboard.osc52_write = "allow" | "deny"`, default `allow`;
-  `clipboard.osc52_read = "deny"` default). *(Task 13: app bindings in
+  `clipboard.osc52_read = "deny"` default). *(Task 14: selection model in
+  `apps/terminal/src/selection.rs` — cell/word/line `SelectionState`,
+  `selected_text` with trailing-space trim, `word_at` boundaries,
+  `scrollback_selection_text`, `bound_copy` ≤ 1 MiB, `copy_selection` writing
+  system + primary via `ClipboardSink`, clear on click/Escape/pane close/resize,
+  `Osc52Config`/`Osc52Stats` + `osc52_write`/`osc52_read`; tests in
+  `apps/terminal/tests/selection.rs`; app wiring: drag/double/triple-click
+  selection, `Ctrl+Shift+C` copy, Escape clears, clipboard write via
+  `Osc52Policy`.)* *(Task 13: app bindings in
   `apps/terminal/src/osc_bind.rs` — `paste_bytes` honors `?2004`,
   `Osc52Policy` enforces allow/deny, `ImeState` routes preedit/commit to the
   focused pane and cancels on focus change/pane close; tests in

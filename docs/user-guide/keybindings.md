@@ -70,6 +70,17 @@ Keyboard input is always routed only to the focused pane.
   only on a modified click or context-menu action, with the `http`/`https`/
   `mailto` allowlist (see [security-privacy](../security-privacy.md)).
 
+## Selection and copy/paste (task 14, MP-9)
+
+| Action | Input | Effect |
+| --- | --- | --- |
+| Cell selection | mouse drag inside a pane | Select a cell range (one pane only) |
+| Word selection | double-click | Select the word at the pointer (alphanumeric/`_` run) |
+| Line selection | triple-click | Select the whole row |
+| Copy | `Ctrl+Shift+C` | Copy the selection as plain text (trailing spaces trimmed, ≤ 1 MiB) to the system clipboard (and primary on Linux) |
+| Paste | paste event | Insert into the focused pane; bracketed-paste framed when `?2004` is active |
+| Clear selection | click, `Escape`, resize, pane close | Selection is cleared |
+
 ## Roadmap
 
 - `Cmd` equivalents on macOS, directional focus navigation (MP-4/§3.3),

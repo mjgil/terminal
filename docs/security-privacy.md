@@ -32,6 +32,11 @@ and `apps/terminal/src/osc_bind.rs` (`classify_uri`, `may_open_uri`,
 - Read queries (`52;<sel>;?`) are denied by default and never answered by the
   core; an app that opts in surfaces a `ClipboardEvent::ReadQuery` instead.
 - `Osc52Policy` lets the app deny writes (`write_allowed = false`).
+- `apps/terminal/src/selection.rs` (`Osc52Config { write_allowed: true,
+  read_allowed: false }`, `Osc52Stats` counters, `osc52_write`/`osc52_read`)
+  enforces the same boundary at the app layer: oversize or denied writes are
+  counted in `writes_denied`, read queries in `reads_denied`. Copy buffers are
+  bounded to `COPY_MAX_BYTES` (1 MiB).
 
 ## Titles (OSC 0/2)
 

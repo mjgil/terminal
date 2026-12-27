@@ -33,6 +33,9 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/cli.rs               --help, --version, --check (headless smoke test)
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
+  src/selection.rs         selection state (cell/word/line), plain-text
+                           extraction, bounded copy buffer, clipboard sink,
+                           OSC 52 policy config/counters (MP-9)
   src/osc_bind.rs          app-layer bindings: IME preedit/commit, bracketed
                            paste framing, OSC 0/2 title binding + pin,
                            OSC 8 policy (allowlist/credentials), OSC 133

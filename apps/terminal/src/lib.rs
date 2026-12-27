@@ -10,5 +10,6 @@ pub mod pane_render;
 pub mod pane_tree;
 pub mod scrollback_paint;
 pub mod scrollback_view;
+pub mod selection;
 pub mod session;
 pub mod session_manager;
