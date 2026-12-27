@@ -17,12 +17,13 @@ mod profiles;
 mod resolution;
 mod save;
 mod schema;
+mod terminal_toml;
 mod validate;
 
 pub use error::{ConfigError, LayoutError};
 pub use layouts::{
     default_layouts_path, default_layouts_path_under, default_terminal_config_path, load_layouts,
-    parse_layouts, resolve_active_pane, PanePath, PathStep,
+    parse_layouts, resolve_active_pane, resolve_start, PanePath, PathStep, ResolvedStart,
 };
 pub use profiles::Profile;
 pub use resolution::{resolve, ResolveContext, StartLocation};
@@ -30,6 +31,10 @@ pub use save::save_layouts;
 pub use schema::{
     Layout, LayoutKind, LayoutsFile, PaneNode, PaneSpec, SplitAxis, TabSpec, TerminalFile,
     WindowGeometry,
+};
+pub use terminal_toml::{
+    builtin_default_profile, load_default_terminal_config, load_terminal_config,
+    parse_terminal_config, resolve_pane_start, validate_terminal_config, ProfileSet,
 };
 pub use validate::validate_layouts;
 

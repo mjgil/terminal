@@ -39,6 +39,8 @@ crates/terminal-config     layouts.toml/terminal.toml schema v1, no UI, no PTY
                            StartLocation, LayoutError, ConfigError
   src/schema.rs            versioned TOML schema types
   src/profiles.rs          named launch/appearance profile defaults
+  src/terminal_toml.rs     terminal.toml loader, ProfileSet, validation,
+                           profile > inherit start-location precedence
   src/resolution.rs        StartLocation parsing + resolution
   src/layouts.rs           layouts.toml parse, active_pane path resolution,
                            per-OS default paths

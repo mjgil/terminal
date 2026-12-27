@@ -194,6 +194,50 @@ pub fn default_terminal_config_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("terminal.toml"))
 }
 
+/// Result of resolving a starting location, with a fallback warning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedStart {
+    pub path: PathBuf,
+    /// Set when the requested location did not exist and a fallback was used.
+    pub warning: Option<String>,
+}
+
+/// Resolve a `start_location` value to a concrete existing directory (LAY-1:
+/// no shell invocation). Missing/unresolvable paths fall back to the
+/// inherited cwd, then `$HOME`, then `.` with a warning (LAY-2).
+pub fn resolve_start(
+    raw: &str,
+    context: &crate::ResolveContext,
+) -> Result<ResolvedStart, LayoutError> {
+    let location = crate::StartLocation::parse(raw)?;
+    let resolved = crate::resolve(&location, context);
+    match resolved {
+        Some(path) if path.is_dir() => Ok(ResolvedStart {
+            path,
+            warning: None,
+        }),
+        other => {
+            let fallback = context
+                .inherit
+                .clone()
+                .filter(|path| path.is_dir())
+                .or_else(|| context.home.clone().filter(|path| path.is_dir()))
+                .unwrap_or_else(|| PathBuf::from("."));
+            let requested = other
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| raw.to_string());
+            let warning = format!(
+                "starting location `{requested}` is unavailable; using {}",
+                fallback.display()
+            );
+            Ok(ResolvedStart {
+                path: fallback,
+                warning: Some(warning),
+            })
+        }
+    }
+}
+
 /// Load and validate `layouts.toml` from disk; missing file yields an empty
 /// document with `version = 1`.
 pub fn load_layouts(path: &Path, profiles: Option<&[String]>) -> Result<LayoutsFile, LayoutError> {

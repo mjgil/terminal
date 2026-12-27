@@ -287,6 +287,16 @@ Requirements:
 
 ### 5.1 `terminal.toml` schema v1 (normative for profiles)
 
+*(Task 31 status: `crates/terminal-config/src/terminal_toml.rs` —
+`parse_terminal_config` / `validate_terminal_config` (font_size > 0 finite,
+non-empty theme, caps not both zero, `ssh://` and `$VAR` shell rejected,
+newer version rejected), `ProfileSet` (built-in `default`, `names`,
+`get` → `UnknownProfile` with available names),
+`load_terminal_config`/`load_default_terminal_config` (missing file yields the
+built-in default), `resolve_pane_start` (explicit pane > profile > inherit);
+tests in `crates/terminal-config/tests/profiles.rs`; field tables in
+[config-reference.md](config-reference.md).)*
+
 ```toml
 version = 1
 

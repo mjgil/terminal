@@ -51,6 +51,31 @@ Top-level keys: `version = 1` and one or more `[[layout]]` tables.
 it must reach a leaf, not a split, and `root` alone is valid only for a
 single-leaf tree.
 
+## `terminal.toml` (profiles, schema version 1)
+
+Lives beside `layouts.toml`. Top-level `version = 1` and `[profiles.<name>]`
+tables. The built-in `default` profile always exists; a missing file yields
+only that default.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `shell` | string | omitted/empty → `$SHELL` then `/bin/sh` | Interactive shell executable (literal, not expanded; `$VAR` strings rejected) |
+| `args` | array of strings | `[]` | Extra shell arguments |
+| `env` | table string→string | `{}` | Literal environment additions |
+| `start_location` | string | omitted (inherit) | Fallback location per §4 (`ssh://` rejected in v1) |
+| `font_family` | string | `""` (platform monospace) | Reserved UI font choice |
+| `font_size` | float > 0 | `14.0` | Font size in points |
+| `theme` | string | `"dark"` | Named theme (non-empty) |
+| `scrollback_lines` | integer ≥ 0 | `5000` | Scrollback line ceiling (not both caps zero) |
+| `scrollback_max_bytes` | integer ≥ 0 | `2097152` | Scrollback byte cap |
+| `confirm_close` | bool | `true` | Confirm closing panes/tabs with running children |
+| `restart_on_exit` | bool | `false` | Auto-respawn the shell on exit |
+
+Unknown keys are strict errors with a TOML line/offset message; error messages
+never echo profile values. Unknown profile names produce an error listing the
+available profiles. Starting-location precedence: explicit pane
+`start_location` > profile `start_location` > inherit.
+
 ## Implementation
 
 `crates/terminal-config/src/{layouts.rs,validate.rs,schema.rs}`;
