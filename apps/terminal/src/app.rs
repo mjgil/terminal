@@ -12,6 +12,7 @@ use std::time::Duration;
 use eframe::egui;
 use terminal_core::{ArrowKey, Terminal};
 
+use terminal::arrange::{move_tab, swap_panes};
 use terminal::broadcast::{deliver, plan_delivery, BroadcastSet};
 use terminal::focus::{cycle, directional, route_wheel, Direction, FocusConfig, WheelTarget};
 use terminal::lifecycle::{CloseDecision, Lifecycle};
@@ -313,6 +314,40 @@ impl TerminalApp {
         tab.tree.focus(next);
     }
 
+    /// Move the active tab one position left/right and keep it active.
+    pub fn move_active_tab(&mut self, left: bool) {
+        let mut order: Vec<usize> = (0..self.tabs.len()).collect();
+        let new_index = move_tab(&mut order, self.active_tab, left);
+        if new_index == self.active_tab || order.len() <= 1 {
+            return;
+        }
+        // Reorder the actual tab vector to match the order.
+        let mut reordered: Vec<Option<TabState>> = self.tabs.drain(..).map(Some).collect();
+        self.tabs = order
+            .into_iter()
+            .filter_map(|index| reordered.get_mut(index).and_then(Option::take))
+            .collect();
+        self.active_tab = new_index;
+    }
+
+    /// Swap the focused pane with the next pane in layout order (keeps pane
+    /// state, history and PTY; only positions change).
+    pub fn swap_focused_with_next(&mut self) {
+        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
+            return;
+        };
+        let panes = tab.tree.panes();
+        if panes.len() < 2 {
+            return;
+        }
+        let focused = tab.tree.focused;
+        let Some(index) = panes.iter().position(|pane| *pane == focused) else {
+            return;
+        };
+        let other = panes[(index + 1) % panes.len()];
+        swap_panes(&mut tab.tree, focused, other);
+    }
+
     /// Equalize every split of the active tab to 0.5 (§3.4).
     pub fn equalize_layout(&mut self) {
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
@@ -373,6 +408,9 @@ impl TerminalApp {
             Some("focus-prev") => self.focus_cycle(false),
             Some("equalize") => self.equalize_layout(),
             Some("broadcast") => self.broadcast.toggle(),
+            Some("tab-left") => self.move_active_tab(true),
+            Some("tab-right") => self.move_active_tab(false),
+            Some("swap-pane") => self.swap_focused_with_next(),
             Some("exclude-pane") => {
                 if let Some(tab) = self.tabs.get(self.active_tab) {
                     let focused = tab.tree.focused;
@@ -455,6 +493,9 @@ impl TerminalApp {
                                 egui::Key::E => action = Some("equalize"),
                                 egui::Key::Z => action = Some("zoom"),
                                 egui::Key::B => action = Some("broadcast"),
+                                egui::Key::Comma => action = Some("tab-left"),
+                                egui::Key::Period => action = Some("tab-right"),
+                                egui::Key::O => action = Some("swap-pane"),
                                 egui::Key::X => action = Some("exclude-pane"),
                                 egui::Key::Plus | egui::Key::Equals => action = Some("grow"),
                                 egui::Key::Minus => action = Some("shrink"),

@@ -260,7 +260,15 @@ the `stty size` test.)*
   pane’s state, history, PTY; only their rects change) via drag-and-drop onto
   another pane’s edge/center or a command.
 - **Move pane to new tab/window**: future/v1.1; document the placeholder action
-  if shown in menus.
+  if shown in menus. *(Task 18: `arrange::move_pane_to_new_tab_supported()`
+  returns false and no enabled v1 menu action is offered;
+  `move_pane_to_new_tab_note()` states the v1.1 plan.)*
+- **Status (task 18):** `apps/terminal/src/arrange.rs` — `swap_panes` exchanges
+  two leaves in place (pane ids, terminals, sessions and history stay with the
+  pane; only tree positions/rects change), `move_tab`/`reorder` reorder tabs
+  and return the new active index; app actions `Ctrl+Shift+O` swap focused
+  pane with the next pane in layout order, `Ctrl+Shift+,`/`Ctrl+Shift+.` move
+  the active tab left/right; tests in `apps/terminal/tests/arrange.rs`.
 - **Tab reorder**: drag tabs in the tab bar; keyboard move-tab-left/right.
 - **Broadcast input** (Terminator-like): optional `broadcast to all panes in tab`
   toggle (`Ctrl/Cmd+Shift+B` default); when on, keyboard input bytes are written

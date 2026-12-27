@@ -33,6 +33,7 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/cli.rs               --help, --version, --check (headless smoke test)
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
+  src/arrange.rs           pane swap in the tree, tab reorder, v1.1 move note
   src/resize.rs            divider geometry/hit-test, ratio drag + clamp,
                            keyboard resize, equalize, zoom/unzoom layout
   src/lifecycle.rs         pane/tab lifecycle: Failed/Exited states, retry and

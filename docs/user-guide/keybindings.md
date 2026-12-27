@@ -121,6 +121,17 @@ Note: zooming deliberately resizes the pane's grid and PTY, so running TUIs
 
 Tab-wide broadcast is the v1 scope; named broadcast groups are v1.1.
 
+## Swap and tab reorder (task 18)
+
+| Action | Input | Effect |
+| --- | --- | --- |
+| Swap pane | `Ctrl+Shift+O` | Swap the focused pane with the next pane in layout order (pane state, history and PTY stay with the pane; rects change) |
+| Move tab left | `Ctrl+Shift+,` | Reorder the active tab one position left and keep it active |
+| Move tab right | `Ctrl+Shift+.` | Reorder the active tab one position right |
+
+Moving a pane to a new tab or window is planned for v1.1 and has no enabled v1
+action.
+
 ## Roadmap
 
 - `Cmd` equivalents on macOS, directional focus navigation (MP-4/§3.3),
