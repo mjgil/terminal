@@ -1,0 +1,36 @@
+# Testing and benchmarks
+
+Status: **Draft** (expands as tasks land) · Last updated: 2026-12-26  
+Related: [memory budget](spec-memory-budget.md) · [architecture](architecture.md) ·
+[documentation plan](documentation-plan.md)
+
+## Standard gate
+
+Every slice runs (release profile only):
+
+```
+cargo fmt --all --check
+cargo clippy --release --workspace --all-targets -- -D warnings
+cargo test --release --workspace
+cargo deny check licenses bans sources
+reuse lint
+bash scripts/check-docs.sh
+```
+
+## Soak and cycle tests
+
+| Test | Command | What it checks |
+| --- | --- | --- |
+| Pane split/close cycles (lighter default: 40 cycles) | `cargo test --release -p terminal --test lifecycle_cycles` | Each cycle spawns a PTY, splits a `TabTree`, feeds 30 scrollback lines, closes the pane (reader joined, `live_readers()==0`, stack bytes 0), clears the ring (`retained_bytes()==0`), and compares `/proc/self/fd` and `/proc/self/task` counts to the warm-up baseline (tolerance +4 fds / +2 threads) |
+| Full soak (1,000 cycles) | `TERMINAL_SOAK=1 cargo test --release -p terminal --test lifecycle_cycles` | Same as above with the full 1,000-cycle count (baseline on the pinned runner: ~55 s) |
+| Window close | `cargo test --release -p terminal --test lifecycle_cycles window_close` | `SessionManager::close_all`/drop joins every reader and resets thread accounting |
+| Bounded queue / flood isolation | `cargo test --release -p terminal --test session_manager` | Queue cap, 64 KiB/frame drain, a `yes` flood does not starve an echo pane, 100 open/close cycles |
+| Scrollback byte accounting | `cargo test --release -p terminal-core --test scrollback` | 2 MiB byte cap binds before the 5000-line ceiling, eviction order, oversized drop, viewport clamp, `Cell` size ≤ 32 B |
+
+## Recorded baselines
+
+- 2026-12-26 (Linux, release profile): `lifecycle_cycles` with
+  `TERMINAL_SOAK=1` → `test result: ok. 1 passed` in 54.49 s with no fd/thread
+  growth beyond the baseline tolerance; lighter default run 2.32 s.
+- Task 40/43 measurements of RSS/peak memory and `--memory-report` baselines are
+  recorded when those tasks land.

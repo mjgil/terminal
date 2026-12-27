@@ -2995,6 +2995,7 @@ dependencies = [
  "portable-pty",
  "terminal-config",
  "terminal-core",
+ "terminal-history",
 ]
 
 [[package]]

@@ -86,6 +86,14 @@ buffer once per included pane recipient (`plan_delivery`/`deliver` borrow the
 bytes once); it does not accumulate per-pane buffers or per-byte copies, and the
 `BroadcastSet` holds only a bool plus a `BTreeSet<PaneId>` of exclusions.
 
+**Implementation note (task 19):** `apps/terminal/tests/lifecycle_cycles.rs`
+verifies MEM-6/MEM-11 cleanup: each split/close cycle spawns a PTY, closes the
+pane (reader joined, `ThreadAccounting` zeroed), clears the scrollback ring
+(`retained_bytes() == 0`) and compares `/proc/self/fd` + `/proc/self/task`
+counts against a warm-up baseline; `TERMINAL_SOAK=1` runs the full 1,000
+cycles (54.49 s on the pinned Linux runner). Window close (`close_all`/drop)
+joins every reader. See [testing-and-benchmarks.md](testing-and-benchmarks.md).
+
 **Implementation note (task 7):** `crates/terminal-core/src/scrollback.rs`
 implements the frozen B3 representation: `ScrollbackLine { text, runs:
 Vec<StyleRun { len, fg, bg, attrs }>, width, wrapped }`, `ScrollbackRing`
