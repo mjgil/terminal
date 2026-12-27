@@ -175,6 +175,11 @@ a visible one-line warning and still spawns the shell.
   order; wrap on.
 - **Focus presentation**: active pane has a visible border/accent; inactive panes
   show normal border. Title bar/status shows active pane index and title.
+  *(Task 10: implemented in `apps/terminal/src/pane_render.rs` — tab bar, pane
+  pixel rects from the layout tree, `paint_focus_border` accent vs neutral,
+  `pane_header` index/title, per-pane grid painting in `app.rs`; tests in
+  `apps/terminal/tests/pane_render.rs`; keybindings in
+  [user-guide/keybindings.md](user-guide/keybindings.md).)*
 - **Mouse hover focus**: off by default; `focus_follows_mouse = false`.
 
 ### 3.4 Resize and zoom

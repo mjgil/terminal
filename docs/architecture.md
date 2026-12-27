@@ -33,6 +33,9 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/cli.rs               --help, --version, --check (headless smoke test)
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
+  src/pane_render.rs       tab bar, pane pixel rects from the layout tree,
+                           focus border/accent, per-pane grid painting
+                           from borrowed cells, title/cwd header
   src/pane_tree.rs         PaneId/SessionId, binary split tree, SplitAxis
                            action mapping, minimum-size-aware layout,
                            split/close/focus rules (ADR-0001)
@@ -111,11 +114,16 @@ apps/terminal              egui/eframe binary + `terminal` lib for tests
    reverse, hidden and strike. The cursor has pending-wrap semantics (writing
    at the last column arms a wrap; the next printable wraps to the next line,
    scrolling at the bottom row). `resize` preserves the top-left overlap.
-4. **Render** — `TerminalApp::draw` walks every cell, resolves `Color` to an
-   egui `Color32` (xterm 16-colour palette, 6x6x6 cube, grayscale ramp; bold
-   brightens base colours), paints the background, glyph, underline and strike,
-   and overlays a cursor rectangle; `request_repaint_after(16ms)` keeps the PTY
-   channel polled at roughly 60 Hz. `TerminalApp::sync_grid_size` fits the grid
+4. **Render** — `TerminalApp::draw` paints the tab bar
+   (`paint_tab_bar`) and each pane's pixel rect from the layout tree
+   (`pane_rects`), lays out the grid per pane via `CellMetrics::grid_size`
+   (calling `Terminal::resize`/`Session::resize` for that pane only when the
+   grid changes, MP-5), and paints borrowed cells without cloning the grid
+   (`paint_pane`: background, glyph, underline, strike, cursor for the focused
+   pane, plus the accent/neutral `paint_focus_border` and a title/cwd header).
+   `Color` resolves to an egui `Color32` (xterm 16-colour palette, 6x6x6 cube,
+   grayscale ramp; bold brightens base colours); `request_repaint_after(16ms)`
+   keeps the PTY channel polled at roughly 60 Hz. Single-pane grid fitting
    to the available pixel area and forwards the new rows/cols to both
    `Terminal::resize` and the PTY (`TIOCSWINSZ` via `Session::resize`).
 5. **Input** — `TerminalApp::forward_input` converts `Event::Text` to UTF-8

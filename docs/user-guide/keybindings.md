@@ -1,0 +1,35 @@
+# Keybindings and actions
+
+Status: **Draft** (active defaults; verified against the release binary in
+task 53) · Last updated: 2026-12-26  
+Related: [multipane spec](../spec-multipane.md) · [architecture](../architecture.md) ·
+[documentation plan](../documentation-plan.md)
+
+Defaults follow MP-9/§5 of the multipane spec: `Ctrl+Shift+...` on Linux and
+`Cmd+...` on macOS for app-level actions. The egui app currently accepts the
+Ctrl+Shift bindings below plus the menu buttons.
+
+## App actions (v1, task 10)
+
+| Action | Linux key | Menu button | Effect |
+| --- | --- | --- | --- |
+| New tab | `Ctrl+Shift+T` | `+ Tab` | Open a single-pane tab focused on a fresh pane |
+| Split right | `Ctrl+Shift+D` | `Split Right` | Replace the focused pane with a horizontal split (`SplitAction::Right` → `SplitAxis::Horizontal`), focus the new pane |
+| Split down | `Ctrl+Shift+S` | `Split Down` | Replace the focused pane with a vertical split (`SplitAction::Down` → `SplitAxis::Vertical`), focus the new pane |
+| Close pane | `Ctrl+Shift+W` | `Close Pane` | Close the focused pane; collapse its parent; last pane closes the tab |
+| Next tab | `Ctrl+Shift+Tab` | — | Cycle to the next tab |
+| Select tab | click tab segment | — | Switch the active tab |
+| Focus pane | click pane | — | Move focus to the clicked pane (accent border moves) |
+
+## Terminal input (forwarded to the focused pane)
+
+Printable text, Enter (`CR`), Backspace (`0x7f`), Tab, Escape, arrows (honoring
+DECCKM `?1` via `Terminal::arrow_key`), Home/End, Delete, PageUp/PageDown,
+and `Ctrl+A..Z`. DSR/CPR replies from the core are written back to the focused
+pane's PTY.
+
+## Roadmap
+
+- `Cmd` equivalents on macOS, directional focus navigation (MP-4/§3.3),
+  scrollback paging keys (MP-8), selection/copy/paste (MP-9), layout and
+  history actions — tracked in [task list](../task-list-2026-12-26-r2.md).
