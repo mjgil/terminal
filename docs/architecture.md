@@ -13,6 +13,9 @@ crates/terminal-history    SQLite WAL/FTS5 history store, no UI, no PTY
   src/capture.rs           command-capture pipeline: OSC 133 windows,
                            fallback submitted lines, 16 KiB truncation, UTC
                            timestamps, normalized SHA-256, exclude/redaction
+  src/retention.rs         retention/pruning: per-pane caps, global DB cap,
+                           10k-row chunks, FK-safe delete order, age prune,
+                           RetentionStats counters
   src/writer.rs            bounded writer queue (B5), batched transactions,
                            shutdown flush, disk-full handling, writer thread
   src/search.rs            FTS5 query sanitization, LIKE fallback pattern,

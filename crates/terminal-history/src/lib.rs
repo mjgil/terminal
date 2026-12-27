@@ -42,7 +42,10 @@ pub use output::{
     OutputCapture,
 };
 pub use query::{HistoryPage, HistoryQuery, HistoryScope};
-pub use retention::{RETENTION_CHUNK_ROWS, SHUTDOWN_FLUSH_MS};
+pub use retention::{
+    prune_aged, prune_global, prune_orphans, prune_pane, retention_after_write, run_retention,
+    RetentionStats, RETENTION_CHUNK_ROWS, SHUTDOWN_FLUSH_MS,
+};
 pub use schema::{
     apply_pragmas, default_config_dir, default_db_path, default_db_path_under, ensure_schema,
     open_with_recovery, quarantine_corrupt, truncate_wal, SCHEMA_V1, SCHEMA_VERSION,

@@ -498,7 +498,15 @@ corrupt-DB quarantine and per-OS paths; `HistoryStore::open` uses it; tests in
   than the age from closed/inactive panes.
 - **HIST-20** Retention runs at startup, on idle, and when thresholds cross;
   never on the UI thread; bounded chunks + checkpoints; counters for pruned and
-  dropped entries (MEM-9/10).
+  dropped entries (MEM-9/10). *(Task 26 status: `crates/terminal-history/src/retention.rs`
+  — `prune_pane` (HIST-16 entries/bytes, `keep_commands` output-first),
+  `prune_global` (HIST-17 DB+WAL size cap, closed panes → inactive sessions,
+  active pane protected), `prune_aged` (HIST-19, active pane protected),
+  `prune_orphans` (entries → orphan panes → orphan sessions under FK RESTRICT),
+  `run_retention` / `retention_after_write` composing the policy, all in
+  `RETENTION_CHUNK_ROWS` (10k) chunks with `wal_checkpoint(PASSIVE)` between
+  chunks and `RetentionStats` counters; tests in
+  `crates/terminal-history/tests/retention.rs`.)*
 
 ---
 

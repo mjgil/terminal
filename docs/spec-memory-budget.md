@@ -81,6 +81,11 @@ documenting `Cell` size and a test asserting the 2 MiB cap trips before an
 unbounded line count. The displayed grid remains a dense `Cell` grid sized to
 the viewport only.
 
+**B6/MEM-8/MEM-9 retention note (task 26):** `crates/terminal-history/src/retention.rs`
+enforces B6 (`max_db_bytes` 128 MiB) and per-pane caps in bounded 10k-row
+chunks with checkpoints, protects the active pane from global/age pruning,
+deletes in FK-safe order and reports `RetentionStats` counters (MEM-9/MEM-10).
+
 **B5/MEM-8 implementation note (task 23):** `crates/terminal-history/src/writer.rs`
 implements the bounded writer queue (`QUEUE_MAX_BYTES = 2 MiB`,
 `QUEUE_MAX_ENTRIES = 4096`), drop-oldest-output-first policy with

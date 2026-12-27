@@ -94,6 +94,20 @@ Cursors encode `tier:ts_utc|id[|pane]`; FTS queries go through
 `EXPLAIN QUERY PLAN` assertions in `crates/terminal-history/tests/ordering.rs`
 confirm index use and no full table scan for the ordered tiers.
 
+## Retention and prune order (task 26)
+
+`run_retention` applies, in order: per-pane caps (`max_entries_per_pane` 50k
+or `max_bytes_per_pane` 8 MiB, whichever first; `keep_commands` prunes output
+rows before command rows), the global DB cap (`max_db_bytes` 128 MiB measured
+as DB + `-wal` + `-shm`; closed panes first, then inactive sessions, active
+pane protected), and optional age pruning (`max_age_days`, active pane
+protected). Deletes always follow the FK-safe order entries → orphan panes →
+orphan sessions under `ON DELETE RESTRICT`, run in ~10k-row chunks
+(`RETENTION_CHUNK_ROWS`) with `PRAGMA wal_checkpoint(PASSIVE)` between chunks,
+and report `RetentionStats { pruned_entries, pruned_panes, pruned_sessions,
+chunks }`. Retention runs at startup, on idle and at threshold crossings on
+the writer path, never on the UI thread.
+
 ## Tests
 
 `crates/terminal-history/tests/store_schema.rs`: pragmas/migrations, FTS
