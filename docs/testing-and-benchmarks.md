@@ -117,6 +117,28 @@ sandbox and remain for the task 43/55 acceptance evidence.
   compile memory or a serialized build; release tests stay on the non-LTO
   `release` profile.
 
+## Daily-driver acceptance (task 44)
+
+Fast automated subset (runs in PR CI): `cargo test --release -p terminal-core
+--test daily_driver` covers vim-like screen negotiation/DSR/wide chars,
+htop-like alt-screen + scroll regions + mouse modes, tmux-like OSC 0/2/52/133
++ bracketed paste, less-like paging/reverse highlight, resize-under-load
+(2,000 lines with random resizes, scrollback bounded, no panic) and the
+scrollback/selection flow. The related viewport/selection/OSC/resize suites
+run via `scripts/daily-driver.sh`.
+
+Manual checklist (record on a Linux and a macOS workstation; the CI sandbox
+has none of the apps installed — `scripts/daily-driver.sh` prints SKIP):
+
+| App | Steps | Expected |
+| --- | --- | --- |
+| `vim` | open a UTF-8 file with CJK text, resize the window, `:q` | alt screen restores the shell prompt; wide chars align; no corruption |
+| `htop` | open, press F5, scroll the process list, click a row | header fixed; list scrolls inside the region; mouse clicks select |
+| `tmux` | start a session, set a window title, copy with mouse | window title updates; passthrough copy works; paste is bracketed |
+| `less` | search `/term`, page with space, quit | reverse-video highlight; `(END)` status; cursor returns to shell |
+| zoom | `Ctrl+Shift+Z` in each app then again | TUI reflows to the full tab and back |
+| isolation | type in one of two split panes | only the focused pane receives input |
+
 ## Recorded baselines
 
 - 2026-12-26 (Linux, release profile): `lifecycle_cycles` with

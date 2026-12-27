@@ -15,6 +15,9 @@ impl Terminal {
             return;
         }
         let index = row * self.cols + col;
+        if index >= self.cells.len() {
+            return;
+        }
         let ch = self.cells[index].ch;
         if ch == CONTINUATION && col > 0 {
             self.cells[row * self.cols + col - 1] = Cell::default();
@@ -127,6 +130,10 @@ impl Terminal {
             return;
         }
         let index = self.cursor_row * self.cols + self.cursor_col;
+        if index >= self.cells.len() || self.cursor_row >= self.rows || self.cursor_col >= self.cols
+        {
+            return;
+        }
         self.clear_cell_at(self.cursor_row, self.cursor_col);
         self.cells[index] = self.pen_cell(ch);
         self.record_hyperlink_cell(self.cursor_row, self.cursor_col, 1);

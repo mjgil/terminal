@@ -171,6 +171,15 @@ never sent to the PTY and commits to the focused pane.
 - Formatter: continued lines skip continuation cells so plain/styled text has
   one glyph per wide character.
 
+## Daily-driver cross-check (task 44)
+
+`crates/terminal-core/tests/daily_driver.rs` exercises the protocol matrix
+rows used by common TUIs: alternate screen (`?1049`), DSR/CPR (`5n`/`6n`),
+DECSTBM scroll regions with a fixed header, wide/CJK/emoji cells, reverse
+video SGR, mouse modes `?1003`/`?1006`, OSC 0/2 titles, OSC 52 writable
+clipboard, OSC 133 marks, bracketed paste `?2004`, and resize under load. The
+protocol matrix rows above remain the source of truth for status.
+
 ## Not handled yet
 
 Kitty keyboard and graphics protocols,
