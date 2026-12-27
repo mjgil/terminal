@@ -368,6 +368,12 @@ END;
   content FTS must use the exact insert/delete/update trigger pattern above;
   a test asserts `history_fts` integrity (`INSERT INTO history_fts(history_fts)
   VALUES('integrity-check')`) after inserts/updates/deletes and migrations.
+  *(Task 25 status: `crates/terminal-history/src/search.rs` —
+  `sanitize_fts_query` (quoted terms with prefix `"term"*`, quoted phrases,
+  operators inert), `like_pattern`, `SearchWorker` off-UI thread with
+  generation-based debounce/stale-cancel and a bounded anonymous channel,
+  `SEARCH_RESULT_LIMIT` (200), `SEARCH_BUDGET_MS` (250); tests in
+  `crates/terminal-history/tests/search.rs`.)*
 - **HIST-14 Tiered, index-friendly queries:** do not use a bind-dependent
   `CASE` rank or a window function over the whole matched set. Use separate
   index-backed tier queries (FTS match and non-FTS variants prepared separately

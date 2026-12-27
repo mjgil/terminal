@@ -35,6 +35,19 @@ the global ordering; each plan must name an expected index
 (`idx_entries_pane_ts`, `idx_entries_session_pane_ts` or `idx_entries_ts`)
 and never do an unindexed full scan of `history_entries`.
 
+## Search benchmark (task 25)
+
+`crates/terminal-history/tests/search.rs` seeds the store and measures 20
+FTS searches over the resulting table:
+
+| Rows | Command | p95 | Budget |
+| --- | --- | --- | --- |
+| 50,000 | `cargo test --release -p terminal-history --test search search_latency -- --nocapture` | 20.88 ms (first run) / 56.38 ms (re-run on a busy host) | < 250 ms |
+| 500,000 | `TERMINAL_HISTORY_500K=1 cargo test --release -p terminal-history --test search search_latency -- --nocapture` | optional extended run | < 250 ms |
+
+The `EXPLAIN QUERY PLAN` index assertions from task 24 cover the tiered query
+plans; search latency is measured on the Linux release runner (2026-12-26).
+
 ## Recorded baselines
 
 - 2026-12-26 (Linux, release profile): `lifecycle_cycles` with

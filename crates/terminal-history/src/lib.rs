@@ -24,6 +24,7 @@ mod output;
 mod query;
 mod retention;
 mod schema;
+mod search;
 mod store;
 mod writer;
 
@@ -45,6 +46,10 @@ pub use retention::{RETENTION_CHUNK_ROWS, SHUTDOWN_FLUSH_MS};
 pub use schema::{
     apply_pragmas, default_config_dir, default_db_path, default_db_path_under, ensure_schema,
     open_with_recovery, quarantine_corrupt, truncate_wal, SCHEMA_V1, SCHEMA_VERSION,
+};
+pub use search::{
+    like_pattern, sanitize_fts_query, search_now, SearchResponse, SearchWorker, SEARCH_BUDGET_MS,
+    SEARCH_DEBOUNCE_MS, SEARCH_RESULT_LIMIT,
 };
 pub use store::HistoryStore;
 pub use writer::{
