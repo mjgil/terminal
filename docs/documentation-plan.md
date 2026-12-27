@@ -34,6 +34,14 @@ Related: [README](../README.md) · [CONTRIBUTING](../CONTRIBUTING.md) ·
 
 ## 2. Current documentation inventory (2026-12-26)
 
+*(Task 46 status: `docs/config-reference.md` completed with verified example
+blocks (multipane with command/profile/hold/active_pane/window, tabset with
+and without starting locations, `terminal.toml` profile example), a per-OS
+config/data path and mode table, and a validation-error shape table;
+`crates/terminal-config/tests/config_reference.rs` parses every TOML block
+from the document, checks every documented profile key/default and layout key,
+and matches the documented error messages against the parser.)*
+
 *(Task 45 status: `docs/cli-reference.md` written and verified against the
 release binary via `scripts/verify-cli-docs.sh` and
 `apps/terminal/tests/cli_reference.rs`; `docs/README.md` links the reference

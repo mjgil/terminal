@@ -53,6 +53,11 @@ selects the schema for tabs.
 
 ## 3. Schema v1
 
+See [config-reference.md](config-reference.md) for the verified field tables,
+examples (multi-pane, tabset with/without locations, `terminal.toml`), per-OS
+paths and validation-error shapes (task 46; examples parsed by
+`crates/terminal-config/tests/config_reference.rs`).
+
 *(Task 30 status: `crates/terminal-config/src/layouts.rs` +
 `validate.rs` — `parse_layouts` (strict TOML, unknown fields rejected with a
 line/offset message), `validate_layouts_with_profiles` (unique ids, ≥1 tab,

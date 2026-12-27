@@ -22,7 +22,7 @@
 ## Reference and guides
 
 - [CLI reference](cli-reference.md) — every flag, exit code, environment variable, conflicts and examples (verified against the release binary, task 45).
-- [Config reference](config-reference.md) — `layouts.toml` and `terminal.toml` fields, save options, starting-location semantics.
+- [Config reference](config-reference.md) — `layouts.toml` and `terminal.toml` fields, verified examples, per-OS paths, save options, starting-location semantics, validation error shapes.
 - [Storage format](storage-format.md) — history SQLite schema/pragmas/recovery, layouts.toml atomic save, retention.
 - [Security and privacy](security-privacy.md) — OSC 8 policy, clipboard, history privacy, log hygiene.
 - [Testing and benchmarks](testing-and-benchmarks.md) — gate, soak/cycle commands, baselines, search benchmark, daily-driver checklist.
