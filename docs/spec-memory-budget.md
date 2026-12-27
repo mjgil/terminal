@@ -391,6 +391,20 @@ metadata. Tests in `apps/terminal/tests/memory.rs`.)*
 
 ### 6.2 Automated gates
 
+*(Task 43 status: `apps/terminal/src/memory_gate.rs` — `MemoryGate::limit` =
+`min(ABSOLUTE_RSS_CEILING_BYTES (B1 80 MiB), max(baseline + 25 %,
+baseline + 8 MiB))`; `evaluate` returns Pass/Fail; `parse_baseline_line`
+reads the baseline JSON `commit`/`rss_bytes`. `scripts/soak.sh` runs the
+suites (parser fuzz bounds, 8-pane flood, pane cycles, 512 MiB low-memory
+fixtures, search p95, startup recovery, baseline JSON; `full`/`TERMINAL_SOAK=1`
+adds the 1M-line history workload); `apps/terminal/tests/memory_soak.rs`
+covers the gate band, a seeded 50 % regression control proving the gate fails,
+baseline metadata parsing, a bounded 8-pane flood RSS check and the soak
+script checks. PR CI stays fast without `TERMINAL_SOAK`; the full soak runs
+scheduled/nightly on the pinned runner. MEM-12: the `ship` LTO profile
+(`lto=true`, `codegen-units=1`) needs ≥ 14 GiB build memory or a serialized
+build; release tests stay on the non-LTO `release` profile.)*
+
 **Unit**
 - MEM-1: malformed input tests for per-class CSI/OSC/UTF-8/history-output/command
   bounds (including OSC 52 up to 1 MiB and rejection above; OSC 8/133 small;

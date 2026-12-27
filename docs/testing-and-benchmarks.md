@@ -94,6 +94,29 @@ allocation count exceeds the first by more than a small slack. The 8-pane
 flood loop and manual smoothness check were not runnable in the headless
 sandbox and remain for the task 43/55 acceptance evidence.
 
+## Soak harness and regression gates (task 43)
+
+- Harness: `scripts/soak.sh [fast|full]` (executable; `full` or
+  `TERMINAL_SOAK=1` enables the long sets). Suites: parser fuzz bounds,
+  8-pane flood (`memory_soak`, 2 s default / 60 s with `TERMINAL_SOAK=1`),
+  1,000 pane cycles (`lifecycle_cycles`, `TERMINAL_SOAK=1`), 4 h 8-pane soak
+  (`TERMINAL_SOAK=1 TERMINAL_SOAK_4H=1`, not run in CI), 1M line/100k command
+  workload (`TERMINAL_HISTORY_LONG=1`), 512 MiB cgroup low-memory simulation
+  (pressure fixtures), search p95 (50k rows), startup recovery, baseline
+  JSON metadata.
+- Regression gate: `apps/terminal/src/memory_gate.rs` — limit =
+  `min(80 MiB B1 ceiling, max(baseline + 25 %, baseline + 8 MiB))`; the seeded
+  control test feeds a +50 % RSS sample and asserts `GateVerdict::Fail`.
+- CI: PR CI runs `cargo test --release --workspace` without `TERMINAL_SOAK`
+  (fast); the nightly/pinned self-hosted runner runs `scripts/soak.sh full`
+  and records the baseline JSON line.
+- Recorded harness run (Linux aarch64 release, 2026-12-26): `scripts/soak.sh
+  fast` → all suites exit 0; 8-pane flood `first_rss=2,789,376`,
+  `last_rss=6,238,208` (within the +50 %/16 MiB warm-up band).
+- MEM-12: the `ship` profile (`lto=true`, `codegen-units=1`) documents ≥ 14 GiB
+  compile memory or a serialized build; release tests stay on the non-LTO
+  `release` profile.
+
 ## Recorded baselines
 
 - 2026-12-26 (Linux, release profile): `lifecycle_cycles` with
