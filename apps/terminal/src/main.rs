@@ -24,6 +24,13 @@ fn main() -> eframe::Result<()> {
         cli::Mode::ClearHistory { confirmed } => {
             std::process::exit(cli::run_clear_history(confirmed));
         }
+        cli::Mode::Layout {
+            verb,
+            layouts_file,
+            usage_error,
+        } => {
+            std::process::exit(cli::run_layout_cli(verb, layouts_file, usage_error));
+        }
         cli::Mode::Run => {}
     }
 

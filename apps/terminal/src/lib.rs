@@ -10,6 +10,8 @@ pub mod cli;
 pub mod focus;
 pub mod history_nav;
 pub mod history_ui;
+pub mod layout_cli;
+pub mod layout_cli_args;
 pub mod lifecycle;
 pub mod osc_bind;
 pub mod pane_render;

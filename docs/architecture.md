@@ -55,7 +55,11 @@ crates/terminal-config     layouts.toml/terminal.toml schema v1, no UI, no PTY
 apps/terminal              egui/eframe binary + `terminal` lib for tests
   src/main.rs              CLI mode dispatch, windowed app bootstrap
   src/lib.rs               library surface (session, session_manager)
-  src/cli.rs               --help, --version, --check (headless smoke test)
+  src/cli.rs               --help, --version, --check, --clear-history, layout
+                           verb dispatch (Mode::Layout / run_layout_cli)
+  src/layout_cli.rs        headless layout verbs (list/show/delete/save/
+                           export/import) and exit codes
+  src/layout_cli_args.rs   layout CLI argument parsing and conflict checks
   src/session.rs           portable-pty session: spawn $SHELL, reader thread,
                            writer, resize, cleanup on drop
   src/arrange.rs           pane swap in the tree, tab reorder, v1.1 move note

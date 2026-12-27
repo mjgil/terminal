@@ -368,6 +368,15 @@ terminal --import-layout PATH [--rename NEW_ID]
 terminal --layouts-file PATH     # alternate layouts.toml location
 ```
 
+*(Task 34 status: `apps/terminal/src/{layout_cli_args.rs,layout_cli.rs,cli.rs}`
+implement `--layout NAME` (id or path), `--tabs`, `--multipane`,
+`--list-layouts`, `--show-layout`, `--delete-layout [--yes]`, `--save-layout
+--from-layout [--with-start-locations | --no-start-locations] [--save-commands]
+[--force]`, `--export-layout`, `--import-layout [--rename]`, `--layouts-file`;
+conflicts/usage errors exit 2 before side effects; docs in
+[cli-reference.md](cli-reference.md); tests in
+`apps/terminal/tests/cli_layouts.rs`.)*
+
 **Live-window save is an in-app action, not a separate CLI process** (a
 separate `terminal` invocation cannot inspect a running window until a control
 socket/session server exists, which is out of scope v1). In-app menu/palette
