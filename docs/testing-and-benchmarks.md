@@ -217,6 +217,7 @@ release build:
   memory.rs` and the history maintenance/1M tests read RSS from
   `ps -o rss= -p <pid>` (kilobytes) when there is no `/proc`, so the soak and
   workload receipts carry real numbers on this platform.
+  Recorded run (Darwin arm64, 2026-12-27, Apple M2, macOS 27.0.1): wall time 4 h 00 min; `8-pane flood: first_rss=8323072 last_rss=7733248 samples=376556 warmup_dropped=37655 head_mean=10697002 tail_mean=7358039 slope_bytes_per_sample=-9`; test green. The pre-fix slope band (head to tail) stays inside the +1 MiB assertion.
 
 ## Environment variables
 
