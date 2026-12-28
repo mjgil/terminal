@@ -18,6 +18,57 @@ fn repo_root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// Every `TERMINAL_<UPPER>` token in the document (deduplicated).
+fn terminal_env_names(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut names = Vec::new();
+    let mut index = 0;
+    while let Some(offset) = text[index..].find("TERMINAL_") {
+        let start = index + offset;
+        let mut end = start;
+        while end < bytes.len() {
+            let byte = bytes[end];
+            if byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_' {
+                end += 1;
+            } else {
+                break;
+            }
+        }
+        let name = &text[start..end];
+        // The binary name `terminal` is lowercase; the prefix is uppercase, so
+        // a bare `TERMINAL_` anchor inside a path is not a match here.
+        if name.len() > "TERMINAL_".len() && !names.iter().any(|known| known == name) {
+            names.push(name.to_string());
+        }
+        index = end;
+    }
+    names
+}
+
+/// Concatenate the text of all `.rs`, `.sh` and `.toml` files under `dir`.
+fn collect_text(dir: &std::path::Path, out: &mut String) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_text(&path, out);
+        } else {
+            let is_source = matches!(
+                path.extension().and_then(|ext| ext.to_str()),
+                Some("rs" | "sh" | "toml")
+            );
+            if is_source {
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    out.push_str(&text);
+                    out.push('\n');
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn documented_test_files_and_scripts_exist() {
     let text = doc();
@@ -96,6 +147,20 @@ fn documented_env_vars_and_gate_commands_match_the_code() {
         "TERMINAL_BIN",
     ] {
         assert!(text.contains(var), "doc missing env var {var}");
+    }
+    // Every `TERMINAL_*` name the doc mentions must be a real env var read by
+    // some test, source file or script (a rename in the code must not leave a
+    // documented name that gates nothing).
+    let root = repo_root();
+    let mut sources = String::new();
+    for dir in ["apps", "crates", "scripts"] {
+        collect_text(&root.join(dir), &mut sources);
+    }
+    for name in terminal_env_names(&text) {
+        assert!(
+            sources.contains(&name),
+            "doc mentions env var {name} that no source/test/script reads"
+        );
     }
     for command in [
         "cargo fmt --all --check",

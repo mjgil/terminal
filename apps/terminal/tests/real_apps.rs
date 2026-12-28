@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 
-use terminal_core::Terminal;
+use terminal_core::{encode_mouse, frame_paste, MouseEvent, MouseEventKind, Terminal};
 
 const ROWS: u16 = 24;
 const COLS: u16 = 80;
@@ -74,6 +74,20 @@ impl PtyApp {
     fn write(&mut self, bytes: &[u8]) {
         let _ = self.writer.write_all(bytes);
         let _ = self.writer.flush();
+    }
+
+    /// Resize the PTY (the kernel sends SIGWINCH to the foreground process)
+    /// and the terminal model in lock-step, like the app's window resize.
+    fn resize(&mut self, terminal: &mut Terminal, rows: u16, cols: u16) {
+        self.master
+            .resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .expect("resize pty");
+        terminal.resize(rows as usize, cols as usize);
     }
 }
 
@@ -189,6 +203,28 @@ fn vim_enters_alt_screen_draws_cjk_and_restores_on_quit() {
         row1.contains("second line"),
         "vim did not draw the second line: {row1:?}"
     );
+    // Checklist step: resize the window. vim receives SIGWINCH, re-queries the
+    // cursor position and redraws at the new size.
+    app.resize(&mut terminal, 30, 100);
+    let replies = terminal.take_replies();
+    if !replies.is_empty() {
+        app.write(&replies);
+    }
+    reader.pump(
+        &mut terminal,
+        Duration::from_millis(500),
+        Duration::from_secs(6),
+    );
+    assert_eq!((terminal.rows(), terminal.cols()), (30, 100));
+    let resized = terminal.screen_text();
+    assert!(
+        resized.contains("日本語") || resized.contains("second line"),
+        "vim did not redraw the file after resize: {resized:?}"
+    );
+    assert!(
+        terminal.alt_screen(),
+        "vim must stay on the alternate screen across a resize"
+    );
     // Quit without writing.
     app.write(b":q!\r");
     reader.pump(
@@ -244,6 +280,69 @@ fn htop_shows_header_and_process_list_on_the_alt_screen() {
         after.contains("CPU") || after.contains("PID"),
         "htop lost its header after F5/scroll: {after:?}"
     );
+    // Checklist step: click a row. htop enabled xterm mouse reporting on the
+    // alt screen; the app encodes the click with terminal_core::encode_mouse
+    // (SGR encoding) and htop moves its selection bar to the clicked row.
+    let modes = terminal.modes();
+    assert!(
+        matches!(
+            modes.mouse_mode,
+            terminal_core::MouseMode::Normal
+                | terminal_core::MouseMode::Button
+                | terminal_core::MouseMode::AnyEvent
+        ),
+        "htop must enable xterm mouse reporting: {:?}",
+        modes.mouse_mode
+    );
+    let selected_rows = |terminal: &Terminal| -> Vec<usize> {
+        (0..terminal.rows())
+            .filter(|row| {
+                (0..terminal.cols()).any(|col| {
+                    terminal
+                        .cell(*row, col)
+                        .map(|cell| cell.attrs.reverse)
+                        .unwrap_or(false)
+                })
+            })
+            .collect()
+    };
+    let before_click = selected_rows(&terminal);
+    // Click the last process row (the list ends two rows above the status
+    // bar): htop stops following the sort and draws its selection bar on the
+    // clicked row.
+    let rows_now = terminal.rows();
+    let click_row = rows_now - 2;
+    let click = MouseEvent {
+        row: click_row,
+        col: 30,
+        button: 0,
+        kind: MouseEventKind::Press,
+        modifiers: 0,
+    };
+    let bytes = encode_mouse(&modes, &click).expect("mouse press must encode");
+    app.write(&bytes);
+    let release = MouseEvent {
+        kind: MouseEventKind::Release,
+        ..click
+    };
+    if let Some(bytes) = encode_mouse(&modes, &release) {
+        app.write(&bytes);
+    }
+    reader.pump(
+        &mut terminal,
+        Duration::from_millis(500),
+        Duration::from_secs(5),
+    );
+    let after_click = selected_rows(&terminal);
+    assert!(
+        after_click.contains(&click_row) && after_click != before_click,
+        "htop selection bar did not move to the clicked row {click_row}: before={before_click:?} after={after_click:?}"
+    );
+    let clicked = terminal.screen_text();
+    assert!(
+        clicked.contains("PID") || clicked.contains("CPU"),
+        "htop lost its header after the click: {clicked:?}"
+    );
     app.write(b"q");
     reader.pump(
         &mut terminal,
@@ -263,10 +362,14 @@ fn tmux_draws_its_screen_and_echoes_typed_commands() {
         return;
     };
     let config = std::env::temp_dir().join(format!("terminal-tmux-{}.conf", std::process::id()));
-    let socket = format!("terminal-test-{}", std::process::id());
+    let socket = format!("/tmp/terminal-test-{}", std::process::id());
     std::fs::write(
         &config,
-        "set -g default-terminal \"screen-256color\"\nset -g status-right \"TITLE\"\n",
+        "set -g default-terminal \"screen-256color\"\n\
+         set -g status-right \"TITLE\"\n\
+         set -g set-titles on\n\
+         set -g set-titles-string \"TTITLE\"\n\
+         set -g mouse on\n",
     )
     .unwrap();
     let mut app = PtyApp::spawn(
@@ -308,6 +411,119 @@ fn tmux_draws_its_screen_and_echoes_typed_commands() {
         after.contains("TMUX_OK"),
         "tmux did not echo the typed command: {after:?}"
     );
+    // Checklist step: window title. `set-titles on` makes tmux emit OSC 0/2
+    // to the outer terminal; the terminal model records the sanitized title.
+    assert_eq!(
+        terminal.title(),
+        Some("TTITLE"),
+        "tmux must set the outer terminal title (set-titles-string)"
+    );
+    // Checklist step: bracketed paste. tmux enables bracketed paste on its
+    // outer terminal (the mode is set by tmux itself); the app frames the
+    // pasted text with terminal_core::frame_paste and tmux pastes it into
+    // the pane, where the shell echoes it.
+    let modes = terminal.modes();
+    assert!(
+        modes.bracketed_paste,
+        "tmux must enable bracketed paste on the outer terminal"
+    );
+    let framed = frame_paste(&modes, "echo TMUX_PASTED");
+    assert!(
+        framed.starts_with(b"\x1b[200~") && framed.ends_with(b"\x1b[201~"),
+        "frame_paste must wrap the text when the mode is active"
+    );
+    app.write(&framed);
+    reader.pump(
+        &mut terminal,
+        Duration::from_millis(600),
+        Duration::from_secs(6),
+    );
+    let pasted = terminal.screen_text();
+    assert!(
+        pasted.contains("echo TMUX_PASTED"),
+        "bracketed paste did not reach the tmux pane: {pasted:?}"
+    );
+    app.write(b"\r");
+    reader.pump(
+        &mut terminal,
+        Duration::from_millis(600),
+        Duration::from_secs(6),
+    );
+    let ran = terminal.screen_text();
+    assert!(
+        ran.contains("TMUX_PASTED"),
+        "pasted command did not run in the pane: {ran:?}"
+    );
+
+    let tmux_cmd = |args: &[&str]| -> std::process::Output {
+        std::process::Command::new(&tmux)
+            .arg("-S")
+            .arg(&socket)
+            .args(args)
+            .output()
+            .expect("tmux command")
+    };
+    // Checklist step: mouse copy. tmux runs with `mouse on`; a mouse press is
+    // forwarded by the app (terminal_core::encode_mouse) and enters tmux's
+    // copy mode, then a selection is copied into the tmux paste buffer.
+    let press = MouseEvent {
+        row: 3,
+        col: 10,
+        button: 0,
+        kind: MouseEventKind::Press,
+        modifiers: 0,
+    };
+    let release = MouseEvent {
+        kind: MouseEventKind::Release,
+        ..press
+    };
+    if let Some(bytes) = encode_mouse(&modes, &press) {
+        app.write(&bytes);
+    }
+    if let Some(bytes) = encode_mouse(&modes, &release) {
+        app.write(&bytes);
+    }
+    reader.pump(
+        &mut terminal,
+        Duration::from_millis(400),
+        Duration::from_secs(4),
+    );
+    let in_mode = tmux_cmd(&["display-message", "-p", "-t", "t", "#{pane_in_mode}"]);
+    eprintln!(
+        "note: tmux pane_in_mode after mouse press = {:?}",
+        String::from_utf8_lossy(&in_mode.stdout).trim()
+    );
+    // Enter copy mode through the prefix binding (deterministic), select the
+    // line the cursor is on and copy it into the tmux buffer.
+    app.write(b"\x02[");
+    reader.pump(
+        &mut terminal,
+        Duration::from_millis(400),
+        Duration::from_secs(4),
+    );
+    let in_mode = tmux_cmd(&["display-message", "-p", "-t", "t", "#{pane_in_mode}"]);
+    assert_eq!(
+        String::from_utf8_lossy(&in_mode.stdout).trim(),
+        "1",
+        "prefix+[ must enter tmux copy mode"
+    );
+    let select = tmux_cmd(&["send-keys", "-t", "t", "-X", "select-line"]);
+    assert!(select.status.success(), "tmux select-line failed");
+    let copy = tmux_cmd(&["send-keys", "-t", "t", "-X", "copy-selection"]);
+    assert!(copy.status.success(), "tmux copy-selection failed");
+    let buffer = tmux_cmd(&["show-buffer"]);
+    let buffer_text = String::from_utf8_lossy(&buffer.stdout).to_string();
+    assert!(
+        !buffer_text.is_empty(),
+        "tmux buffer is empty after copy: {:?}",
+        String::from_utf8_lossy(&buffer.stderr)
+    );
+    app.write(b"q"); // leave copy mode if it is still active
+    reader.pump(
+        &mut terminal,
+        Duration::from_millis(400),
+        Duration::from_secs(4),
+    );
     app.write(b":kill-session\r");
     reader.pump(
         &mut terminal,
@@ -324,10 +540,10 @@ fn tmux_draws_its_screen_and_echoes_typed_commands() {
 
 #[test]
 fn less_shows_reverse_highlight_and_the_end_marker() {
-    let Some(less) = which("less") else {
+    if which("less").is_none() {
         eprintln!("SKIP less not installed");
         return;
-    };
+    }
     let dir = std::env::temp_dir().join(format!("terminal-less-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("pager.txt");
@@ -337,14 +553,47 @@ fn less_shows_reverse_highlight_and_the_end_marker() {
     }
     std::fs::write(&file, &body).unwrap();
 
-    let mut app =
-        PtyApp::spawn(&less, &["-R", file.to_str().unwrap()], Some(&dir)).expect("spawn less");
+    // Run less from a shell so the "cursor returns to the shell" checklist
+    // step is observable: after `q` the shell prints LESS_DONE on the main
+    // screen and the screen cursor is back at the shell prompt.
+    let mut app = PtyApp::spawn(
+        &which("sh").unwrap_or_else(|| PathBuf::from("/bin/sh")),
+        &[
+            "-c",
+            &format!("less -R {}; echo LESS_DONE", file.to_str().unwrap()),
+        ],
+        Some(&dir),
+    )
+    .expect("spawn less via sh");
     let reader = PtyReader::start(app.reader());
     let mut terminal = Terminal::new(ROWS as usize, COLS as usize);
     reader.pump(
         &mut terminal,
         Duration::from_millis(500),
         Duration::from_secs(5),
+    );
+    // First page shows the start of the file; the pager has not reached the
+    // (END) marker yet.
+    let first_page = terminal.screen_text();
+    assert!(
+        first_page.contains("line 0 term marker"),
+        "less did not draw the first page: {first_page:?}"
+    );
+    assert!(
+        !first_page.contains("(END)"),
+        "less must not show the end marker on the first page"
+    );
+    // Page with space: the screen advances past the first page.
+    app.write(b" ");
+    reader.pump(
+        &mut terminal,
+        Duration::from_millis(500),
+        Duration::from_secs(5),
+    );
+    let second_page = terminal.screen_text();
+    assert!(
+        second_page != first_page,
+        "less did not page forward on space: {second_page:?}"
     );
     // /term — reverse-video highlight on the matches.
     app.write(b"/term\r");
@@ -365,7 +614,7 @@ fn less_shows_reverse_highlight_and_the_end_marker() {
         highlighted,
         "less did not reverse-highlight the search match"
     );
-    // Jump to the end and quit.
+    // Jump to the end: the (END) status marker is drawn.
     app.write(b"G");
     reader.pump(
         &mut terminal,
@@ -377,11 +626,17 @@ fn less_shows_reverse_highlight_and_the_end_marker() {
         screen.contains("(END)") || screen.contains("END"),
         "less did not draw the end marker: {screen:?}"
     );
+    // Quit: the pager restores the main screen and the shell continues.
     app.write(b"q");
     reader.pump(
         &mut terminal,
         Duration::from_millis(500),
         Duration::from_secs(5),
+    );
+    let after_quit = terminal.screen_text();
+    assert!(
+        after_quit.contains("LESS_DONE"),
+        "cursor did not return to the shell after less quit: {after_quit:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

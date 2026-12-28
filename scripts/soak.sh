@@ -11,7 +11,8 @@
 #   8-32 pane flood          apps/terminal --test memory_soak (TERMINAL_SOAK=1: 60 s, 8 panes)
 #   1,000 pane cycles        apps/terminal --test lifecycle_cycles (TERMINAL_SOAK=1)
 #   4h 8-pane soak           apps/terminal --test memory_soak (TERMINAL_SOAK=1, TERMINAL_SOAK_4H=1)
-#   1M line/100k command     crates/terminal-history --test maintenance (TERMINAL_HISTORY_LONG=1)
+#   200k maintenance RSS     crates/terminal-history --test maintenance rss_settles (TERMINAL_HISTORY_LONG=1)
+#   1M line/100k command     crates/terminal-history --test history_workload (TERMINAL_HISTORY_LONG=1)
 #   512 MiB cgroup low-mem   apps/terminal --test memory_pressure (fixtures)
 #   search p95               crates/terminal-history --test search search_latency
 #   startup recovery         crates/terminal-history --test store_schema
@@ -51,7 +52,9 @@ else
 fi
 
 if [ "$MODE" = "full" ] || [ "${TERMINAL_SOAK:-0}" = "1" ]; then
-  echo "== full soak: 1M line/100k command history workload"
+  echo "== full soak: 200k-row maintenance RSS check"
   TERMINAL_HISTORY_LONG=1 cargo test --release -p terminal-history --test maintenance rss_settles
+  echo "== full soak: 1M line/100k command history workload"
+  TERMINAL_HISTORY_LONG=1 cargo test --release -p terminal-history --test history_workload
 fi
 echo "== soak harness done"

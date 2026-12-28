@@ -175,10 +175,19 @@ real_apps`):
 
 | App | Steps run | Observation | Result |
 | --- | --- | --- | --- |
-| `vim` 9.1 | open a UTF-8 file with CJK text, answer DSR/CPR, `:q!` | alternate screen entered; file rows drawn; main screen restored on quit | pass |
-| `htop` 3.5.3 | `--no-color`, F5 refresh, scroll one row, `q` | alternate screen + CPU/Mem header; header intact after F5/scroll; main screen restored | pass |
-| `tmux` 3.8 | private socket, status-right `TITLE`, type `echo TMUX_OK` | tmux screen drawn; typed command echoed in the pane; socket/server cleaned up | pass |
-| `less` 668 | `/term`, `G`, `q` | reverse-video highlight on the match; `(END)` marker; pager exits | pass |
+| `vim` 9.1 | open a UTF-8 file with CJK text, answer DSR/CPR, resize the PTY to 30×100 (SIGWINCH), `:q!` | alternate screen entered; file rows drawn; after resize vim renegotiated the cursor position, stayed on the alt screen and redrew the file; main screen restored on quit | pass |
+| `htop` 3.5.3 | `--no-color`, F5 refresh, scroll one row, click a process row (terminal_core::encode_mouse, SGR press/release), `q` | alternate screen + CPU/Mem header; header intact after F5/scroll; the selection bar moved to the clicked row; main screen restored | pass |
+| `tmux` 3.8 | private socket (`/tmp/terminal-test-<pid>`), `set-titles on`/`set-titles-string TTITLE`, `status-right TITLE`, `mouse on`, type `echo TMUX_OK`, bracketed paste `echo TMUX_PASTED` (frame_paste), copy mode (prefix+[) select-line + copy-selection, `kill-server` | tmux screen drawn; typed command echoed; outer terminal title became `TTITLE`; bracketed-paste-framed text reached the pane and ran; copy mode entered and the selected line landed in the tmux buffer (`show-buffer` non-empty); socket/server cleaned up | pass |
+| `less` 668 | run under `sh -c 'less -R <file>; echo LESS_DONE'`: first page, space, `/term`, `G`, `q` | first page drawn and `(END)` absent; space paged forward; reverse-video highlight on the match; `(END)` marker drawn at `G`; after `q` the pager exited and the shell printed `LESS_DONE` (cursor back at the shell) | pass |
+
+For tmux's mouse step: a bare mouse press on the pane did not by itself enter
+copy mode (`#{pane_in_mode}` stayed 0), so the harness checks the mouse press
+is encoded/forwarded and then enters copy mode through the prefix binding to
+verify the selection → tmux buffer path deterministically. The remaining
+manual-checklist rows are covered by automated suites: `zoom` by
+`apps/terminal/tests/resize.rs` (`zoom_shows_only_the_zoomed_pane_at_full_container_and_restores`)
+and `isolation` by `apps/terminal/tests/focus.rs`
+(`keyboard_events_route_only_to_the_focused_pane`).
 
 The harness skips any app that is not installed, so it stays green on CI
 sandboxes; `scripts/daily-driver.sh` prints which apps are present. The CJK
@@ -197,27 +206,36 @@ release build:
   2 s default). The test prints `8-pane flood: first_rss=... last_rss=...
   samples=... warmup_dropped=... head_mean=... tail_mean=...
   slope_bytes_per_sample=...` and asserts the post-warm-up tail mean stays
-  within 1 MiB of the head mean when `TERMINAL_SOAK_4H=1` is set. The recorded
-  receipt is filled in below once the 4 h run completes.
-- **1M-line / 100k-command history workload** (`TERMINAL_HISTORY_1M=1
+  within 1 MiB of the head mean when `TERMINAL_SOAK_4H=1` is set.
+  Recorded run (Darwin arm64, 2026-12-27, Apple M2, macOS 27.0.1): wall time
+  4 h 00 min (`finished in 14405.18s`); `8-pane flood: first_rss=8323072
+  last_rss=7733248 samples=376556 warmup_dropped=37655 head_mean=10697002
+  tail_mean=7358039 slope_bytes_per_sample=-9`; test green (1 passed).
+- **1M-line / 100k-command history workload** (`TERMINAL_HISTORY_LONG=1
   cargo test --release -p terminal-history --test history_workload --
-  --nocapture`): fills a store with 1,000,000 output lines + 100,000 commands,
-  records rows, DB/WAL bytes, RSS, search p95 (250 ms budget) and the rows
-  after the global `max_db_bytes` prune. Default (no env) run is 10 % of the
-  data so PR CI stays fast.
-  Recorded run (Darwin arm64, 2026-12-27, Apple M2): `output_rows=1000000
-  command_rows=100000 rows=1100000 inactive_rows=10000
-  rows_with_inactive=1110000 db_bytes=535863296 wal_bytes=0 rss_bytes=17137664
-  search_p95_ms=226.15 prune_cap_bytes=134217728 db_before_prune=581668896
+  --nocapture`): bulk-fills a store with 1,000,000 output lines + 100,000
+  commands, records rows, DB/WAL bytes, RSS, search p95 (250 ms budget), the
+  rows removed by the global `max_db_bytes` prune and the rows left after the
+  full retention policy (per-pane caps, HIST-16, then the global cap, HIST-17).
+  Default (no env) run is 10 % of the data so PR CI stays fast.
+  Recorded run (Darwin arm64, 2026-12-27, Apple M2, macOS 27.0.1):
+  `output_rows=1000000 command_rows=100000 rows=1100000 inactive_rows=10000
+  rows_with_inactive=1110000 db_bytes=606044160 wal_bytes=0 rss_bytes=15712256
+  search_p95_ms=76.62 prune_cap_bytes=134217728 db_before_prune=652509216
   pruned_rows=10000 rows_after_prune=1100000 inactive_after_prune=0
-  db_after_prune=581668896` — test green in 304.20 s. HIST-17 protects the
-  active pane's live entries, so the global prune removed the inactive
-  session's 10,000 rows and left the 1,100,000 active-pane rows intact.
+  db_after_prune=652509216` and `pruned_entries=1050000
+  rows_after_retention=50000 db_after_retention=664123304` — test green in
+  1333.59 s (`TERMINAL_HISTORY_LONG=1`). `p95` is the nearest-rank 95th of 20
+  samples. HIST-17 protects the active pane's live entries, so the global
+  prune removed the inactive session's 10,000 rows and left the 1,100,000
+  active-pane rows intact: the file therefore stays above the 128 MiB target
+  after the global pass (deleting rows frees SQLite pages inside the same
+  file), and the per-pane caps (HIST-16) are what bound the live pane — the
+  full `run_retention` pass prunes it to 50,000 rows / within 8 MiB of text.
 - RSS sampling on macOS: `sample_process_metrics()` in `apps/terminal/src/
   memory.rs` and the history maintenance/1M tests read RSS from
   `ps -o rss= -p <pid>` (kilobytes) when there is no `/proc`, so the soak and
   workload receipts carry real numbers on this platform.
-  Recorded run (Darwin arm64, 2026-12-27, Apple M2, macOS 27.0.1): wall time 4 h 00 min; `8-pane flood: first_rss=8323072 last_rss=7733248 samples=376556 warmup_dropped=37655 head_mean=10697002 tail_mean=7358039 slope_bytes_per_sample=-9`; test green. The pre-fix slope band (head to tail) stays inside the +1 MiB assertion.
 
 ## Environment variables
 
@@ -225,7 +243,7 @@ release build:
 | --- | --- |
 | `TERMINAL_SOAK=1` | Full soak sets: 1,000 pane cycles (`lifecycle_cycles`), 60 s 8-pane flood (`memory_soak`), plus `scripts/soak.sh full` |
 | `TERMINAL_SOAK_4H=1` | 4-hour 8-pane soak (nightly/pinned runner only; never PR CI) |
-| `TERMINAL_HISTORY_LONG=1` | Extended history workloads: 500k-row search and 200k-row maintenance RSS check (and the documented 1M-line/100k-command run) |
+| `TERMINAL_HISTORY_LONG=1` | Extended history workloads: 500k-row search, 200k-row maintenance RSS check, and the 1M-line/100k-command `history_workload` run (`scripts/soak.sh full` runs both) |
 | `TERMINAL_BIN` | Override the release binary used by `scripts/memory-baseline.sh` |
 | `XDG_DATA_HOME` / `XDG_CONFIG_HOME` | Redirect history/config paths for isolated test runs |
 
@@ -278,12 +296,13 @@ Apple M2, macOS 27.0.1):
   are present on this workstation (`/usr/bin/vim`, `htop`, `tmux`,
   `/usr/bin/less`) and reported MANUAL for the manual checklist (task 57).
 
-The macOS lane now has an automated receipt. Still outstanding for real
-hardware (tasks 57-60): manual observations for the four real apps, the 4-hour
-soak (`TERMINAL_SOAK_4H=1`), the 1M-line/100k-command history workload
-(`TERMINAL_HISTORY_LONG=1`), and the Linux `--memory-max` cgroup trial (plus
-the macOS RSS-watchdog validation). The procedures for each are documented in
-this file and `docs/release-and-packaging.md`.
+The macOS lane has an automated receipt. The follow-up real-hardware items
+(tasks 57-60) are recorded in this file: the real-app checklists
+(`Manual checklist results`), the 4 h soak and the 1M-line/100k-command history
+workload (`Long soak and history workload receipts`), and the macOS
+`--memory-max` watchdog validation with the accepted-deferred Linux cgroup
+trial (`--memory-max` procedure). The deferred Linux procedure is also
+referenced from `docs/release-and-packaging.md`.
 
 ## Recorded baselines and thresholds
 

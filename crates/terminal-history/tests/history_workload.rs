@@ -1,12 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Malcom Gilbert
 //
 // SPDX-License-Identifier: 0BSD
-//! 1M-line / 100k-command history workload (task 59): fills a history store
-//! with 1,000,000 output lines and 100,000 commands through the writer, then
-//! records and asserts the receipt numbers — rows, DB size, WAL size, RSS,
-//! search p95 and rows remaining after the global `max_db_bytes` prune.
+//! 1M-line / 100k-command history workload (task 59): bulk-fills a history
+//! store with 1,000,000 output lines and 100,000 commands, then records and
+//! asserts the receipt numbers — rows, DB size, WAL size, RSS, search p95, the
+//! rows removed by the global `max_db_bytes` prune, and the rows left after
+//! the full retention policy (per-pane caps, HIST-16, then the global cap,
+//! HIST-17).
 //!
-//! Env-gated: `TERMINAL_HISTORY_1M=1 cargo test --release -p terminal-history
+//! The fill binds real `text_hash` values (HIST-5) but writes through the
+//! store connection in 512-row chunks with the FTS triggers dropped and a
+//! single index rebuild: 1.1M writer-queue batches would measure the queue
+//! rather than the store, and `backfill_batched` uses the same
+//! checkpoint-per-chunk write shape.
+//!
+//! Env-gated: `TERMINAL_HISTORY_LONG=1 cargo test --release -p terminal-history
 //! --test history_workload -- --nocapture`. Default run is 10 % of the data
 //! so PR CI stays fast.
 
@@ -71,7 +79,7 @@ fn db_size(path: &std::path::Path) -> u64 {
 
 #[test]
 fn one_million_lines_and_hundred_thousand_commands_workload() {
-    let long = std::env::var("TERMINAL_HISTORY_1M").as_deref() == Ok("1");
+    let long = std::env::var("TERMINAL_HISTORY_LONG").as_deref() == Ok("1");
     let output_rows: u64 = if long { 1_000_000 } else { 100_000 };
     let command_rows: u64 = if long { 100_000 } else { 10_000 };
 
@@ -101,7 +109,7 @@ fn one_million_lines_and_hundred_thousand_commands_workload() {
             let mut stmt = conn
                 .prepare(
                     "INSERT INTO history_entries(pane_id, session_id, kind, ts_utc, first_ts_utc, ts_mono_ns, seq, text, text_hash)
-                     VALUES ('p1','s1',?1,?2,?2,?3,?4,?5,x'00')",
+                     VALUES ('p1','s1',?1,?2,?2,?3,?4,?5,?6)",
                 )
                 .unwrap();
             for _ in 0..512 {
@@ -126,7 +134,8 @@ fn one_million_lines_and_hundred_thousand_commands_workload() {
                     format!("2026-01-01T10:00:{:02}.000Z", seq % 60),
                     seq,
                     seq,
-                    text
+                    text,
+                    &terminal_history::text_hash(&text)[..]
                 ])
                 .unwrap();
                 seq += 1;
@@ -171,7 +180,9 @@ fn one_million_lines_and_hundred_thousand_commands_workload() {
         assert!(!page.entries.is_empty());
     }
     timings.sort();
-    let p95 = timings[(timings.len() as f32 * 0.95) as usize];
+    // Nearest-rank p95: the 19th of 20 samples (index 18), not the maximum.
+    let p95_rank = ((timings.len() as f64 * 0.95).ceil() as usize).clamp(1, timings.len());
+    let p95 = timings[p95_rank - 1];
 
     // HIST-17 global DB cap. `prune_global` protects the active pane's live
     // entries (they are only pruned by the pane cap, HIST-16), so this row
@@ -198,15 +209,17 @@ fn one_million_lines_and_hundred_thousand_commands_workload() {
         let mut stmt = conn
             .prepare(
                 "INSERT INTO history_entries(pane_id, session_id, kind, ts_utc, first_ts_utc, ts_mono_ns, seq, text, text_hash)
-                 VALUES ('p2','s2','command',?1,?1,?2,?3,?4,x'00')",
+                 VALUES ('p2','s2','command',?1,?1,?2,?3,?4,?5)",
             )
             .unwrap();
         for index in 0..inactive_rows {
+            let text = format!("inactive {index} {}", "y".repeat(80));
             stmt.execute(rusqlite::params![
                 format!("2025-01-01T00:00:{:02}.000Z", index % 60),
                 index as i64,
                 index as i64,
-                format!("inactive {index} {}", "y".repeat(80))
+                text,
+                &terminal_history::text_hash(&text)[..]
             ])
             .unwrap();
         }
@@ -250,6 +263,14 @@ fn one_million_lines_and_hundred_thousand_commands_workload() {
             remaining_active, rows,
             "the active pane's live entries are protected from global pruning"
         );
+        // The file cannot fall to the 128 MiB target while HIST-17 protects
+        // the active pane's 1.1M rows: pruning only frees SQLite pages inside
+        // the same file. The residual is reported (not asserted away) and the
+        // per-pane caps (HIST-16) are what bound a live pane.
+        assert!(
+            after_cap > cap,
+            "the residual over-cap size is reported for the active-pane fill: {after_cap}"
+        );
     } else {
         // Default (10 %) run: the data stays under the cap, so the prune is a
         // no-op and the receipt is the size/search numbers.
@@ -260,7 +281,37 @@ fn one_million_lines_and_hundred_thousand_commands_workload() {
         p95 < Duration::from_millis(250),
         "search p95 {p95:?} exceeds the 250 ms budget"
     );
-    let _ = run_retention(store.connection(), &config, &path, "p1", "s1", None);
+    // Full retention policy after the global cap check: per-pane caps
+    // (HIST-16: 50,000 rows / 8 MiB text per pane) bound the still-live pane.
+    // Only the long run (1.1M rows) exercises the caps — the 10 % default
+    // stays below both, and the per-pane byte prune deletes row by row, so it
+    // is skipped there to keep PR CI fast.
+    if long {
+        let retention =
+            run_retention(store.connection(), &config, &path, "p1", "s1", None).unwrap();
+        let rows_after_retention = count_entries(store.connection(), "p1").unwrap();
+        let db_after_retention = db_size(&path);
+        let text_bytes: i64 = store
+            .connection()
+            .query_row(
+                "SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) FROM history_entries WHERE pane_id='p1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        eprintln!(
+            "1M workload retention: pruned_entries={} rows_after_retention={rows_after_retention} text_bytes_after_retention={text_bytes} db_after_retention={db_after_retention}",
+            retention.pruned_entries
+        );
+        assert!(
+            rows_after_retention <= config.max_entries_per_pane as i64,
+            "per-pane entry cap must bound the active pane: {rows_after_retention}"
+        );
+        assert!(
+            text_bytes <= config.max_bytes_per_pane as i64,
+            "per-pane byte cap must bound the active pane: {text_bytes}"
+        );
+    }
 }
 
 fn seed(store: &HistoryStore) {
