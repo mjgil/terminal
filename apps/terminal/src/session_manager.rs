@@ -35,6 +35,19 @@ fn to_io(error: impl std::fmt::Display) -> io::Error {
     io::Error::other(error.to_string())
 }
 
+/// Default start directory for a freshly spawned shell: `$HOME`, falling
+/// back to the invoking process's cwd only when `$HOME` is unavailable.
+/// New panes and new tabs both start here so a window launched from Finder,
+/// a launcher, or a deep project directory opens at the user's home.
+pub fn default_start_dir(
+    home: Option<std::ffi::OsString>,
+    current: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    home.filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .or(current)
+}
+
 /// Bounded byte queue between one PTY reader thread and the UI thread.
 pub struct PaneQueue {
     inner: Mutex<QueueInner>,
@@ -227,7 +240,8 @@ impl PaneSession {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
         let mut command = CommandBuilder::new(shell);
         command.env("TERM", "xterm-256color");
-        if let Ok(cwd) = std::env::current_dir() {
+        if let Some(cwd) = default_start_dir(std::env::var_os("HOME"), std::env::current_dir().ok())
+        {
             command.cwd(cwd);
         }
         let child = pair.slave.spawn_command(command).map_err(to_io)?;

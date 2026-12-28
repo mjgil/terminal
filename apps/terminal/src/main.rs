@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: 0BSD
 //! terminal: a 0BSD cross-platform terminal emulator for macOS and Linux.
 
-mod app;
 use terminal::cli;
 
 use eframe::egui;
@@ -32,6 +31,9 @@ fn main() -> eframe::Result<()> {
         cli::Mode::ClearHistory { confirmed } => {
             std::process::exit(cli::run_clear_history(confirmed));
         }
+        cli::Mode::AutomationRun => {
+            std::process::exit(terminal::automation::run_headless());
+        }
         cli::Mode::Layout {
             verb,
             layouts_file,
@@ -55,7 +57,7 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "terminal",
         native_options,
-        Box::new(|cc| Ok(Box::new(app::TerminalApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(terminal::app::TerminalApp::new(cc)))),
     )
 }
 

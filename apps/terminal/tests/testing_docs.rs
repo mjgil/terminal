@@ -145,6 +145,8 @@ fn documented_env_vars_and_gate_commands_match_the_code() {
         "TERMINAL_SOAK_4H",
         "TERMINAL_HISTORY_LONG",
         "TERMINAL_BIN",
+        "TERMINAL_AUTOMATION_SCRIPT",
+        "TERMINAL_AUTOMATION_OUT",
     ] {
         assert!(text.contains(var), "doc missing env var {var}");
     }

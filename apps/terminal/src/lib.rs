@@ -5,7 +5,9 @@
 //! the bounded session manager and pane helpers directly.
 
 pub mod a11y;
+pub mod app;
 pub mod arrange;
+pub mod automation;
 pub mod broadcast;
 pub mod cache;
 pub mod cli;

@@ -112,6 +112,7 @@ pub fn parse_layout_args(args: &[String]) -> Result<Option<ParsedCli>, String> {
                     && !matches!(
                         other,
                         "--clear-history"
+                            | "--automation-run"
                             | "--check"
                             | "--help"
                             | "--version"

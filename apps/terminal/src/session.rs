@@ -54,7 +54,10 @@ impl Session {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
         let mut command = CommandBuilder::new(shell);
         command.env("TERM", "xterm-256color");
-        if let Ok(cwd) = std::env::current_dir() {
+        if let Some(cwd) = crate::session_manager::default_start_dir(
+            std::env::var_os("HOME"),
+            std::env::current_dir().ok(),
+        ) {
             command.cwd(cwd);
         }
 

@@ -74,6 +74,58 @@ fn pane_queue_close_wakes_blocked_reader() {
 }
 
 #[test]
+fn default_start_dir_prefers_home_over_the_invoking_cwd() {
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+    use terminal::session_manager::default_start_dir;
+    let home = OsString::from("/home/u");
+    let cwd = PathBuf::from("/work/dir");
+    assert_eq!(
+        default_start_dir(Some(home.clone()), Some(cwd.clone())),
+        Some(PathBuf::from("/home/u"))
+    );
+    assert_eq!(default_start_dir(None, Some(cwd.clone())), Some(cwd));
+    assert_eq!(default_start_dir(None, None), None);
+}
+
+#[test]
+fn pane_shell_starts_in_home_not_the_invoking_cwd() {
+    if !shell_available() {
+        return;
+    }
+    let home = std::env::var("HOME").expect("HOME set");
+    // Run from a cwd that is provably not $HOME so the old
+    // `current_dir()` behaviour would fail this test.
+    let scratch = std::env::temp_dir().join(format!("terminal-start-dir-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).expect("scratch dir");
+    let previous = std::env::current_dir().expect("cwd");
+    std::env::set_current_dir(&scratch).expect("chdir scratch");
+    let mut manager = SessionManager::new();
+    manager.spawn_pane(24, 80).expect("spawn pane");
+    manager.pane_mut(0).unwrap().write(b"echo PWD_IS:$PWD\n");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut seen = String::new();
+    while Instant::now() < deadline {
+        let mut chunks = Vec::new();
+        manager.drain_frame(&mut chunks);
+        for (_id, data) in chunks {
+            seen.push_str(&String::from_utf8_lossy(&data));
+        }
+        if seen.contains(&format!("PWD_IS:{home}")) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::env::set_current_dir(&previous);
+    let _ = std::fs::remove_dir_all(&scratch);
+    assert!(
+        seen.contains(&format!("PWD_IS:{home}")),
+        "pane shell did not start in $HOME: {seen}"
+    );
+    manager.close_all();
+}
+
+#[test]
 fn session_manager_spawns_pane_with_bounded_reader_and_accounts_stack() {
     if !shell_available() {
         return;

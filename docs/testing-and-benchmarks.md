@@ -145,6 +145,58 @@ sandbox and remain for the task 43/55 acceptance evidence.
   compile memory or a serialized build; release tests stay on the non-LTO
   `release` profile.
 
+## Scripted Auto UI suite (terminal)
+
+`--automation-run` runs the real app against the real PTY with no window, so
+the whole UI flow can be driven from a TOML script (`text`, `key`, `action`:
+`right`, `down`, `tab`, `close`, `next-tab`, `page-up`, `scroll-end`, `zoom`,
+`equalize`, `focus-left`/`focus-right`/`focus-next`/`focus-prev`, `broadcast`,
+`exclude-pane`, `history`; `wait_ms`, `wait_screen { text, timeout_ms }`,
+`snapshot { name }`, `resize { width, height }`, `quit { name }`). Snapshots
+are JSON files written to `TERMINAL_AUTOMATION_OUT` with the tab count, active
+tab, focused pane, broadcast/history/confirm-close flags and each pane's grid
+size and rendered screen text.
+
+`wait_screen` matches the *visible* grid only (33 rows at the default size):
+text that scrolled into scrollback never matches. When a command prints more
+than a screenful (a big `ls`), wait for a line that stays on screen — pipe
+through `head`, or wait for the prompt/cwd line — rather than for an entry
+near the top of the listing.
+
+The `commands` scenario types the everyday shell commands that are easiest to
+break: `cd` into a scratch directory, `pwd`, `ls`, `mkdir` + `ls` a
+subdirectory, then `echo … > out.txt` and read it back. Each wait targets text
+only the command's *output* can produce (`CWD_<dir>`, a listed entry, the
+file contents), never text that is already on the echoed command line, so a
+dropped or mangled command fails the scenario. The script path comes from
+`TERMINAL_AUTOMATION_SCRIPT`; exit codes are 0 (ok), 1 (check/script error)
+and 2 (usage/env error).
+
+`apps/terminal/tests/app_automation.rs` pins the script execution itself.
+The full end-to-end suite lives in the sibling `auto-ui` repository and
+wraps this mode in named scenarios:
+
+```sh
+cd ../auto-ui
+cargo build --release
+./target/release/auto-ui scenarios --target terminal   # smoke commands splits tabs scrollback broadcast resize full
+./target/release/auto-ui run --config examples/terminal-full.toml --output-dir /tmp/auto-ui-terminal-full
+./target/release/auto-ui inspect --report /tmp/auto-ui-terminal-full/report.json
+```
+
+`report.json` records `status: "ok"`, one measurement triple per scenario
+(`<name>_exit_code`, `<name>_snapshots`, `<name>_duration_ms`), the assertion
+rows per scenario (`smoke_echo_roundtrip`, `smoke_starts_in_home`,
+`commands_cd_changes_directory`, `commands_ls_lists_scratch_entries`,
+`commands_mkdir_then_ls_subdir`, `commands_redirect_reads_back`,
+`splits_zoom_regrids_focused_pane`, `tabs_close_asks_confirmation`,
+`scrollback_page_up_scrolls`, `broadcast_enabled`, `resize_shrinks_rows`, …)
+and the artifacts (embedded script, stdout/stderr logs, every snapshot). The
+suite needs no display, no window and no synthetic desktop input, so it runs
+on the shared macOS desktop; the terminal repo docs (this file,
+`docs/cli-reference.md`) document the same flag and env vars that
+`scripts/verify-cli-docs.sh` and `apps/terminal/tests/cli_reference.rs` check.
+
 ## Daily-driver acceptance (task 44)
 
 Fast automated subset (runs in PR CI): `cargo test --release -p terminal-core

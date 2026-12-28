@@ -50,6 +50,7 @@ fn documented_flags_appear_in_the_help_text() {
         "--yes",
         "--check",
         "--strict-start-locations",
+        "--automation-run",
     ] {
         assert!(help.contains(flag), "help text missing {flag}");
     }
@@ -64,6 +65,7 @@ fn documented_flags_are_all_parsed_by_the_cli() {
         terminal::cli::parse(args(&["--help"]).into_iter()),
         terminal::cli::parse(args(&["--version"]).into_iter()),
         terminal::cli::parse(args(&["--check"]).into_iter()),
+        terminal::cli::parse(args(&["--automation-run"]).into_iter()),
         terminal::cli::parse(args(&["--strict-start-locations"]).into_iter()),
         terminal::cli::parse(args(&["--list-layouts"]).into_iter()),
         terminal::cli::parse(args(&["--show-layout", "dev"]).into_iter()),
@@ -94,7 +96,11 @@ fn documented_flags_are_all_parsed_by_the_cli() {
         terminal::cli::parse(args(&["--tabs", "dev"]).into_iter()),
         terminal::cli::parse(args(&["--multipane", "dev"]).into_iter()),
     ];
-    assert_eq!(modes.len(), 17);
+    assert_eq!(modes.len(), 18);
+    assert!(matches!(
+        terminal::cli::parse(args(&["--automation-run"]).into_iter()),
+        Mode::AutomationRun
+    ));
     // Strict start locations is carried on Run.
     assert!(matches!(
         terminal::cli::parse(args(&["--strict-start-locations"]).into_iter()),

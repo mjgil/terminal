@@ -85,6 +85,7 @@ terminal --delete-layout dev --yes
 | Flag | Behaviour |
 | --- | --- |
 | `--check` | Headless terminal-core smoke check, exit 0 |
+| `--automation-run` | Run a scripted, display-free automation pass: render the app in-process against the real PTY, execute the TOML script named by `TERMINAL_AUTOMATION_SCRIPT`, write snapshots to `TERMINAL_AUTOMATION_OUT`; exit 0 (ok), 1 (check/script error) or 2 (usage/env error). No window opens |
 | `--strict-start-locations` | Abort a layout launch if any `start_location`/cwd is missing (LAY-3); non-strict warns and falls back (LAY-2) |
 | `-h`, `--help` | Print help and exit 0 |
 | `-V`, `--version` | Print version and exit 0 |
@@ -97,6 +98,8 @@ terminal --delete-layout dev --yes
 | `XDG_DATA_HOME` | Overrides the history database directory (`$XDG_DATA_HOME/terminal/history.sqlite3`) |
 | `XDG_CONFIG_HOME` | Overrides the config directory (`layouts.toml`/`terminal.toml`) |
 | `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, `XDG_CURRENT_DESKTOP`, `AT_SPI_BUS_ADDRESS` | Forwarded into the `--memory-max` user scope |
+| `TERMINAL_AUTOMATION_SCRIPT` | Path to the TOML automation script read by `--automation-run` |
+| `TERMINAL_AUTOMATION_OUT` | Directory where `--automation-run` writes its JSON snapshots and result file |
 
 ## Launch behaviour (task 35)
 
@@ -123,3 +126,28 @@ whole launch before spawning.
 documented flag in `--help`, runs each headless example above, and verifies
 the documented exit codes (`0`/`1`/`2`). `apps/terminal/tests/cli_reference.rs`
 asserts the help text mentions every flag documented in this file.
+
+## Scripted automation run
+
+`--automation-run` drives the real application without a display: it builds
+`TerminalApp` from an `egui::Context` (no window), spawns the real PTY, and
+steps through the script at `TERMINAL_AUTOMATION_SCRIPT`. Each step is one of
+`text`, `key`, `action` (named actions such as `right`, `down`, `tab`,
+`close`, `next-tab`, `page-up`, `scroll-end`, `zoom`, `equalize`,
+`focus-left`/`focus-right`/`focus-next`/`focus-prev`, `broadcast`,
+`exclude-pane`, `history`, `tab-left`/`tab-right`), `wait_ms`,
+`wait_screen { text, timeout_ms }`, `snapshot { name }`, `resize { width,
+height }` and `quit { name }`. Snapshots are written as
+`<TERMINAL_AUTOMATION_OUT>/<name>.json` with the tab count, active tab, focused
+pane, broadcast/history/confirm-close flags and each pane's grid size and
+rendered screen text.
+
+```sh
+printf 'version = 1\n[[step]]\ntype = "text"\ntext = "echo AUTOMATION_OK"\n' > /tmp/script.toml
+TERMINAL_AUTOMATION_SCRIPT=/tmp/script.toml TERMINAL_AUTOMATION_OUT=/tmp/out \
+  terminal --automation-run; echo "exit $?"
+```
+
+The Auto UI harness (`auto-ui run --config examples/terminal-full.toml`)
+wraps this into named scenarios (smoke, commands, splits, tabs, scrollback,
+broadcast, resize, full); see `docs/testing-and-benchmarks.md`.

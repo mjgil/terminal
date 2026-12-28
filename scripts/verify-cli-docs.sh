@@ -37,7 +37,8 @@ for flag in --layout --tabs --multipane --list-layouts --show-layout \
   --delete-layout --save-layout --from-layout --with-start-locations \
   --no-start-locations --save-commands --force --export-layout \
   --import-layout --rename --layouts-file --memory-report --json \
-  --memory-max --clear-history --yes --check --strict-start-locations; do
+  --memory-max --clear-history --yes --check --strict-start-locations \
+  --automation-run; do
   echo "$HELP" | grep -q -- "$flag" || fail "--help does not mention $flag"
 done
 echo "ok: --help mentions all documented flags"

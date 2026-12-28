@@ -12,26 +12,27 @@ use std::time::Duration;
 use eframe::egui;
 use terminal_core::{ArrowKey, Terminal};
 
-use terminal::arrange::{move_tab, swap_panes};
-use terminal::broadcast::{deliver, plan_delivery, BroadcastSet};
-use terminal::focus::{cycle, directional, route_wheel, Direction, FocusConfig, WheelTarget};
-use terminal::history_nav::{HistoryNavConfig, PreviewState};
-use terminal::history_ui::HistoryPicker;
-use terminal::lifecycle::{CloseDecision, Lifecycle};
-use terminal::osc_bind::{paste_bytes, ImeState, Osc52Policy, TitleBinding};
-use terminal::pane_render::{
+use crate::arrange::{move_tab, swap_panes};
+use crate::automation::{self, json_string, Automation, AutomationScript, ModKeys, Step};
+use crate::broadcast::{deliver, plan_delivery, BroadcastSet};
+use crate::focus::{cycle, directional, route_wheel, Direction, FocusConfig, WheelTarget};
+use crate::history_nav::{HistoryNavConfig, PreviewState};
+use crate::history_ui::HistoryPicker;
+use crate::lifecycle::{CloseDecision, Lifecycle};
+use crate::osc_bind::{paste_bytes, ImeState, Osc52Policy, TitleBinding};
+use crate::pane_render::{
     paint_focus_border, paint_pane, paint_tab_bar, pane_header, pane_rects, tab_rect, CellMetrics,
     TabItem, TAB_BAR_HEIGHT,
 };
-use terminal::pane_tree::{IdGen, PaneId, SplitAction, SplitAxis, TabTree};
-use terminal::resize::{equalize, keyboard_resize, ZoomState};
-use terminal::save_layout_ui::{
+use crate::pane_tree::{IdGen, PaneId, SplitAction, SplitAxis, TabTree};
+use crate::resize::{equalize, keyboard_resize, ZoomState};
+use crate::save_layout_ui::{
     capture_layout, CaptureOptions, CapturedPane, CapturedTab, CapturedWindow, KindChoice,
 };
-use terminal::scrollback_paint::paint_scrollback;
-use terminal::scrollback_view::ScrollbackView;
-use terminal::selection::SelectionState;
-use terminal::session_manager::SessionManager;
+use crate::scrollback_paint::paint_scrollback;
+use crate::scrollback_view::ScrollbackView;
+use crate::selection::SelectionState;
+use crate::session_manager::SessionManager;
 
 const ROWS: usize = 24;
 const COLS: usize = 80;
@@ -89,11 +90,37 @@ pub struct TerminalApp {
     preview: PreviewState,
     titles: std::collections::BTreeMap<PaneId, TitleBinding>,
     osc52: Osc52Policy,
+    /// Last painted pane rects and tab bar (automation snapshots, task 45).
+    last_rects: BTreeMap<PaneId, egui::Rect>,
+    last_tab_bar: egui::Rect,
+    /// Opt-in scripted automation job (`TERMINAL_AUTOMATION_SCRIPT`).
+    automation: Option<Automation>,
+    /// Viewport size requested by a `resize` automation step; headless tests
+    /// consume it to build the next frame's `RawInput::screen_rect`.
+    pending_screen_rect: Option<[f32; 2]>,
+    frame: u64,
 }
 
 impl TerminalApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
+        let mut app = Self::from_context(&cc.egui_ctx);
+        if let Some((script_path, out_dir)) = automation::from_env() {
+            match AutomationScript::from_path(&script_path) {
+                Ok(script) => {
+                    if let Err(error) = app.attach_automation(script, out_dir) {
+                        eprintln!("terminal: automation: {error}");
+                    }
+                }
+                Err(error) => eprintln!("terminal: automation: {error}"),
+            }
+        }
+        app
+    }
+
+    /// Build the app against a bare egui context (no eframe frame), so
+    /// headless tests can drive `update_ui` directly.
+    pub fn from_context(ctx: &egui::Context) -> Self {
+        ctx.set_visuals(egui::Visuals::dark());
         let mut sessions = SessionManager::new();
         let mut ids = IdGen::new();
         let pane = ids.next_pane();
@@ -107,6 +134,10 @@ impl TerminalApp {
             tree: TabTree::new(pane),
             panes,
         };
+        let mut lifecycle = Lifecycle::new();
+        // The initial pane is a live shell too; registering it keeps
+        // close-confirmation honest for the very first pane.
+        lifecycle.add_running(pane, None);
         Self {
             tabs: vec![tab],
             active_tab: 0,
@@ -120,7 +151,7 @@ impl TerminalApp {
             ),
             ime: ImeState::default(),
             selection: SelectionState::default(),
-            lifecycle: Lifecycle::new(),
+            lifecycle,
             confirm_close: None,
             zoom: ZoomState::default(),
             broadcast: BroadcastSet::new(),
@@ -129,6 +160,11 @@ impl TerminalApp {
             preview: PreviewState::new(),
             titles: std::collections::BTreeMap::new(),
             osc52: Osc52Policy::default(),
+            last_rects: BTreeMap::new(),
+            last_tab_bar: egui::Rect::NOTHING,
+            automation: None,
+            pending_screen_rect: None,
+            frame: 0,
         }
     }
 
@@ -290,8 +326,8 @@ impl TerminalApp {
             return;
         };
         let terminal = &view.terminal;
-        if let Some(text) = terminal::selection::selected_text(terminal, &sel) {
-            let bounded = terminal::selection::bound_copy(&text);
+        if let Some(text) = crate::selection::selected_text(terminal, &sel) {
+            let bounded = crate::selection::bound_copy(&text);
             ctx.copy_text(bounded);
         }
     }
@@ -454,22 +490,63 @@ impl TerminalApp {
                 chosen = Some("save-layout");
             }
         });
-        match chosen {
-            Some("tab") => self.new_tab(),
-            Some("right") => self.split_focused(SplitAction::Right),
-            Some("down") => self.split_focused(SplitAction::Down),
-            Some("close") => self.close_focused(),
-            Some("focus-next") => self.focus_cycle(true),
-            Some("focus-prev") => self.focus_cycle(false),
-            Some("equalize") => self.equalize_layout(),
-            Some("save-layout") => {
+        if let Some(action) = chosen {
+            self.dispatch_action(action, ui.ctx());
+        }
+    }
+
+    /// Apply one named action. Mouse menu buttons, keyboard chords and
+    /// automation `action` steps all funnel through here (one authoritative
+    /// place for action semantics).
+    pub fn dispatch_action(&mut self, action: &str, ctx: &egui::Context) {
+        match action {
+            "tab" => self.new_tab(),
+            "close" => self.close_focused(),
+            "right" => self.split_focused(SplitAction::Right),
+            "down" => self.split_focused(SplitAction::Down),
+            "next-tab" => {
+                if !self.tabs.is_empty() {
+                    self.select_tab((self.active_tab + 1) % self.tabs.len());
+                }
+            }
+            "page-up" => self.scroll_focused(true, crate::scrollback_view::PAGE_LINES),
+            "page-down" => self.scroll_focused(false, crate::scrollback_view::PAGE_LINES),
+            "copy" => self.copy_selection_to_clipboard(ctx),
+            "select-all" => {
+                // Keyboard-only selection: select the whole focused pane grid.
+                if let Some(tab) = self.tabs.get(self.active_tab) {
+                    let focused = tab.tree.focused;
+                    if let Some(view) = tab.panes.get(&focused) {
+                        let rows = view.terminal.rows();
+                        let cols = view.terminal.cols();
+                        self.selection.begin(focused.0, 0, 0, 1);
+                        if rows > 0 && cols > 0 {
+                            self.selection.drag_to(rows - 1, cols - 1);
+                        }
+                        self.selection.end_drag();
+                    }
+                }
+            }
+            "equalize" => self.equalize_layout(),
+            "zoom" => self.toggle_zoom(),
+            "grow" => self.resize_focused(SplitAxis::Horizontal, 0.05),
+            "shrink" => self.resize_focused(SplitAxis::Horizontal, -0.05),
+            "scroll-home" => self.scroll_focused_to_end(true),
+            "scroll-end" => self.scroll_focused_to_end(false),
+            "focus-left" => self.focus_direction(Direction::Left),
+            "focus-right" => self.focus_direction(Direction::Right),
+            "focus-up" => self.focus_direction(Direction::Up),
+            "focus-down" => self.focus_direction(Direction::Down),
+            "focus-next" => self.focus_cycle(true),
+            "focus-prev" => self.focus_cycle(false),
+            "save-layout" => {
                 // In-app Save Layout captures the live window with the
                 // default dialog options (starting locations/commands off).
                 let _ = self.capture_current_window();
             }
-            Some("broadcast") => self.broadcast.toggle(),
-            Some("history") => self.history.toggle(),
-            Some("pane-nav-up") | Some("pane-nav-down") => {
+            "broadcast" => self.broadcast.toggle(),
+            "history" => self.history.toggle(),
+            "pane-nav-up" | "pane-nav-down" => {
                 // Per-pane history navigation is gated by `history.pane_nav`
                 // (default off): when off the keys are forwarded to the shell
                 // unchanged so readline history is never hijacked.
@@ -479,22 +556,29 @@ impl TerminalApp {
                     // by `history_nav` tests.
                 }
             }
-            Some("tab-left") => self.move_active_tab(true),
-            Some("tab-right") => self.move_active_tab(false),
-            Some("swap-pane") => self.swap_focused_with_next(),
-            Some("exclude-pane") => {
+            "tab-left" => self.move_active_tab(true),
+            "tab-right" => self.move_active_tab(false),
+            "swap-pane" => self.swap_focused_with_next(),
+            "exclude-pane" => {
                 if let Some(tab) = self.tabs.get(self.active_tab) {
                     let focused = tab.tree.focused;
                     let excluded = self.broadcast.is_excluded(focused);
                     self.broadcast.set_excluded(focused, !excluded);
                 }
             }
-            Some("zoom") => self.toggle_zoom(),
             _ => {}
         }
     }
 
     fn forward_input(&mut self, ctx: &egui::Context) {
+        let events: Vec<egui::Event> = ctx.input(|input| input.events.clone());
+        self.handle_events(&events, ctx);
+    }
+
+    /// Apply one batch of egui events to the focused pane (PTY bytes,
+    /// selection, IME) and run any resulting app action. Keyboard input and
+    /// automation `text`/`key` steps share this path.
+    pub fn handle_events(&mut self, events: &[egui::Event], ctx: &egui::Context) {
         let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };
@@ -510,8 +594,8 @@ impl TerminalApp {
         let scrolled = !view.scrollback.is_following();
         let mut bytes = Vec::new();
         let mut action: Option<&'static str> = None;
-        ctx.input(|input| {
-            for event in &input.events {
+        {
+            for event in events {
                 match event {
                     egui::Event::Key {
                         key: egui::Key::Escape,
@@ -621,48 +705,9 @@ impl TerminalApp {
                     _ => {}
                 }
             }
-        });
-        match action {
-            Some("tab") => self.new_tab(),
-            Some("close") => self.close_focused(),
-            Some("right") => self.split_focused(SplitAction::Right),
-            Some("down") => self.split_focused(SplitAction::Down),
-            Some("next-tab") => {
-                if !self.tabs.is_empty() {
-                    self.select_tab((self.active_tab + 1) % self.tabs.len());
-                }
-            }
-            Some("page-up") => self.scroll_focused(true, terminal::scrollback_view::PAGE_LINES),
-            Some("page-down") => self.scroll_focused(false, terminal::scrollback_view::PAGE_LINES),
-            Some("copy") => self.copy_selection_to_clipboard(ctx),
-            Some("select-all") => {
-                // Keyboard-only selection: select the whole focused pane grid.
-                if let Some(tab) = self.tabs.get(self.active_tab) {
-                    let focused = tab.tree.focused;
-                    if let Some(view) = tab.panes.get(&focused) {
-                        let rows = view.terminal.rows();
-                        let cols = view.terminal.cols();
-                        self.selection.begin(focused.0, 0, 0, 1);
-                        if rows > 0 && cols > 0 {
-                            self.selection.drag_to(rows - 1, cols - 1);
-                        }
-                        self.selection.end_drag();
-                    }
-                }
-            }
-            Some("equalize") => self.equalize_layout(),
-            Some("zoom") => self.toggle_zoom(),
-            Some("grow") => self.resize_focused(SplitAxis::Horizontal, 0.05),
-            Some("shrink") => self.resize_focused(SplitAxis::Horizontal, -0.05),
-            Some("scroll-home") => self.scroll_focused_to_end(true),
-            Some("scroll-end") => self.scroll_focused_to_end(false),
-            Some("focus-left") => self.focus_direction(Direction::Left),
-            Some("focus-right") => self.focus_direction(Direction::Right),
-            Some("focus-up") => self.focus_direction(Direction::Up),
-            Some("focus-down") => self.focus_direction(Direction::Down),
-            Some("focus-next") => self.focus_cycle(true),
-            Some("focus-prev") => self.focus_cycle(false),
-            _ => {}
+        }
+        if let Some(action) = action {
+            self.dispatch_action(action, ctx);
         }
         if !bytes.is_empty() {
             // Broadcast input (§3.5): when enabled, write the key bytes to
@@ -695,7 +740,7 @@ impl TerminalApp {
                         session_targets.push(*session);
                     }
                 }
-                let delivery = terminal::broadcast::BroadcastDelivery {
+                let delivery = crate::broadcast::BroadcastDelivery {
                     bytes: &bytes,
                     recipients: session_targets
                         .iter()
@@ -796,6 +841,7 @@ impl TerminalApp {
                 active: index == active,
             })
             .collect();
+        self.last_tab_bar = tab_bar;
         paint_tab_bar(ui.painter(), tab_bar, &tabs);
         // Clicking a tab segment switches tabs.
         let response = ui.interact(tab_bar, ui.id().with("tab-bar"), egui::Sense::click());
@@ -821,13 +867,13 @@ impl TerminalApp {
         let cols = ((container.width() / self.metrics.char_width).floor() as usize).max(1);
         let rows = ((container.height() / self.metrics.line_height).floor() as usize).max(1);
         let (layout_rects, _any_too_small) =
-            terminal::resize::effective_layout(&tab.tree.root, cols, rows, &self.zoom);
+            crate::resize::effective_layout(&tab.tree.root, cols, rows, &self.zoom);
         let rects: Vec<(PaneId, egui::Rect, bool)> = layout_rects
             .into_iter()
             .map(|rect| {
                 (
                     rect.pane,
-                    terminal::pane_render::pane_pixel_rect(container, rect, self.metrics),
+                    crate::pane_render::pane_pixel_rect(container, rect, self.metrics),
                     rect.too_small,
                 )
             })
@@ -836,7 +882,9 @@ impl TerminalApp {
         let mut clicked_pane = None;
         let mut wheel_to_pty: Option<(usize, bool)> = None;
         let mut hovered_pane: Option<PaneId> = None;
+        self.last_rects.clear();
         for (pane_id, rect, too_small) in rects {
+            self.last_rects.insert(pane_id, rect);
             let Some(view) = tab.panes.get_mut(&pane_id) else {
                 continue;
             };
@@ -959,14 +1007,14 @@ impl TerminalApp {
         } else if let Some(pane_id) = hovered_pane {
             // focus_follows_mouse (off by default): hover focuses the pane
             // under the pointer.
-            let focused = terminal::focus::hover_focus(self.focus, tab.tree.focused, Some(pane_id));
+            let focused = crate::focus::hover_focus(self.focus, tab.tree.focused, Some(pane_id));
             tab.tree.focus(focused);
         }
         if let Some((session, up)) = wheel_to_pty {
             // Mouse-reporting pane: send the wheel event to its PTY as a
             // legacy button code (64 up / 65 down, SGR/urxvt by mode).
             if let Some(pane) = self.sessions.pane_mut(session) {
-                let button = terminal::focus::wheel_button_code(up);
+                let button = crate::focus::wheel_button_code(up);
                 if button == 64 {
                     pane.write(b"\x1b[<64;1;1M");
                 } else {
@@ -980,8 +1028,17 @@ impl TerminalApp {
 
 impl eframe::App for TerminalApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.update_ui(ctx);
+    }
+}
+
+impl TerminalApp {
+    /// One full frame: drain PTY output, handle input, run automation, then
+    /// paint the menu, history windows, confirm dialog and panes.
+    pub fn update_ui(&mut self, ctx: &egui::Context) {
         self.drain_output();
         self.forward_input(ctx);
+        self.frame = self.frame.saturating_add(1);
 
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {
             self.menu_actions(ui);
@@ -1058,7 +1115,270 @@ impl eframe::App for TerminalApp {
             self.draw(ui);
         });
 
+        // Automation runs after paint so every snapshot sees the geometry and
+        // screen contents of the frame it was requested in.
+        self.drive_automation(ctx);
+
         ctx.request_repaint_after(Duration::from_millis(16));
+    }
+}
+
+impl TerminalApp {
+    /// Attach a parsed automation job and create its output directory.
+    pub fn attach_automation(
+        &mut self,
+        script: AutomationScript,
+        out_dir: std::path::PathBuf,
+    ) -> Result<(), String> {
+        std::fs::create_dir_all(&out_dir)
+            .map_err(|error| format!("cannot create {}: {error}", out_dir.display()))?;
+        self.automation = Some(Automation::new(script, out_dir));
+        Ok(())
+    }
+
+    /// The attached automation job, if any (tests inspect progress/errors).
+    pub fn automation(&self) -> Option<&Automation> {
+        self.automation.as_ref()
+    }
+
+    /// The viewport size requested by the last `resize` automation step.
+    /// Headless tests apply it to the next frame's `RawInput::screen_rect`.
+    pub fn take_pending_screen_rect(&mut self) -> Option<[f32; 2]> {
+        self.pending_screen_rect.take()
+    }
+
+    /// Number of drive frames rendered so far (headless tests use it as a clock).
+    pub fn frame(&self) -> u64 {
+        self.frame
+    }
+
+    /// Advance the attached automation job by one frame's worth of steps.
+    /// Non-blocking steps run immediately; `wait_ms`/`wait_screen` park until
+    /// their deadline or until the screen matches.
+    fn drive_automation(&mut self, ctx: &egui::Context) {
+        let pending_resize = {
+            let Some(job) = self.automation.as_mut() else {
+                return;
+            };
+            if job.finished || job.error.is_some() {
+                return;
+            }
+            job.pending_resize.take()
+        };
+        if let Some(size) = pending_resize {
+            // A resize is applied to the viewport (native) and as the next
+            // frame's screen rect (headless tests read `frame_screen_rect`).
+            self.pending_screen_rect = Some([size[0], size[1]]);
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                size[0], size[1],
+            )));
+        }
+        // Exactly one step per frame: a snapshot then always sees the state of
+        // the frame in which it was requested, and paint/drain frames interleave
+        // with the script so shell output has time to arrive.
+        let mut budget = 1usize;
+        loop {
+            if budget == 0 {
+                break;
+            }
+            budget -= 1;
+            let Some(step) = self.automation.as_ref().and_then(|job| job.peek().cloned()) else {
+                if let Some(job) = self.automation.as_mut() {
+                    job.finished = true;
+                }
+                break;
+            };
+            match step {
+                Step::Text { text } => {
+                    self.handle_events(&[egui::Event::Text(text)], ctx);
+                    self.advance_step();
+                }
+                Step::Key { key, modifiers } => match automation::parse_key(&key) {
+                    Ok(key) => match ModKeys::parse(&modifiers) {
+                        Ok(mods) => {
+                            let event = egui::Event::Key {
+                                key,
+                                physical_key: None,
+                                pressed: true,
+                                repeat: false,
+                                modifiers: mods.to_egui(),
+                            };
+                            self.handle_events(&[event], ctx);
+                            self.advance_step();
+                        }
+                        Err(error) => self.fail_automation(error),
+                    },
+                    Err(error) => self.fail_automation(error),
+                },
+                Step::Action { action } => {
+                    self.dispatch_action(&action, ctx);
+                    self.advance_step();
+                }
+                Step::Snapshot { name } => match self.write_snapshot(&name) {
+                    Ok(()) => self.advance_step(),
+                    Err(error) => self.fail_automation(error),
+                },
+                Step::Resize { width, height } => {
+                    if let Some(job) = self.automation.as_mut() {
+                        job.pending_resize = Some([width, height]);
+                    }
+                    self.advance_step();
+                }
+                Step::WaitMs { ms } => {
+                    let Some(job) = self.automation.as_mut() else {
+                        return;
+                    };
+                    let deadline = *job.deadline.get_or_insert_with(|| {
+                        std::time::Instant::now() + Duration::from_millis(ms)
+                    });
+                    if std::time::Instant::now() >= deadline {
+                        job.deadline = None;
+                        job.index += 1;
+                        continue;
+                    }
+                    ctx.request_repaint_after(job.remaining().min(Duration::from_millis(16)));
+                    break;
+                }
+                Step::WaitScreen { text, timeout_ms } => {
+                    if self.screen_contains(&text) {
+                        if let Some(job) = self.automation.as_mut() {
+                            job.deadline = None;
+                            job.index += 1;
+                        }
+                        continue;
+                    }
+                    let Some(job) = self.automation.as_mut() else {
+                        return;
+                    };
+                    let deadline = *job.deadline.get_or_insert_with(|| {
+                        std::time::Instant::now() + Duration::from_millis(timeout_ms)
+                    });
+                    if std::time::Instant::now() >= deadline {
+                        let error = format!("wait_screen timed out waiting for `{text}`");
+                        self.fail_automation(error);
+                        break;
+                    }
+                    ctx.request_repaint_after(job.remaining().min(Duration::from_millis(16)));
+                    break;
+                }
+                Step::Quit { name } => {
+                    if let Some(name) = name {
+                        if let Err(error) = self.write_snapshot(&name) {
+                            self.fail_automation(error);
+                            break;
+                        }
+                    }
+                    if let Some(job) = self.automation.as_mut() {
+                        job.finished = true;
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    break;
+                }
+            }
+        }
+    }
+
+    fn advance_step(&mut self) {
+        if let Some(job) = self.automation.as_mut() {
+            job.index += 1;
+            job.deadline = None;
+        }
+    }
+
+    fn fail_automation(&mut self, error: String) {
+        if let Some(job) = self.automation.as_mut() {
+            job.error = Some(error);
+            job.finished = true;
+        }
+    }
+
+    /// Does the focused pane's visible screen contain `needle`?
+    fn screen_contains(&self, needle: &str) -> bool {
+        self.tabs
+            .get(self.active_tab)
+            .and_then(|tab| tab.panes.get(&tab.tree.focused))
+            .map(|view| view.terminal.screen_text().contains(needle))
+            .unwrap_or(false)
+    }
+
+    /// Write `<out>/<name>.json` with the current app state.
+    pub fn write_snapshot(&mut self, name: &str) -> Result<(), String> {
+        let Some(job) = self.automation.as_ref() else {
+            return Err("no automation job attached".to_string());
+        };
+        let path = job.snapshot_path(name);
+        let body = self.snapshot_json(name);
+        std::fs::write(&path, body)
+            .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+        if let Some(job) = self.automation.as_mut() {
+            job.written.push(name.to_string());
+        }
+        Ok(())
+    }
+
+    /// One-line JSON snapshot of the app state (tab bar, panes, screen grids).
+    pub fn snapshot_json(&self, name: &str) -> String {
+        let focused_pane = self.tabs.get(self.active_tab).map(|tab| tab.tree.focused.0);
+        let tab_titles = self
+            .tabs
+            .iter()
+            .map(|tab| json_string(&tab.title))
+            .collect::<Vec<_>>()
+            .join(",");
+        let scroll_offset = self.focused_scroll_offset();
+        let mut panes = Vec::new();
+        if let Some(tab) = self.tabs.get(self.active_tab) {
+            for pane_id in tab.tree.panes() {
+                let Some(view) = tab.panes.get(&pane_id) else {
+                    continue;
+                };
+                let rect = self
+                    .last_rects
+                    .get(&pane_id)
+                    .or_else(|| {
+                        self.last_rects
+                            .values()
+                            .next()
+                            .map(|_| &self.last_container)
+                    })
+                    .copied()
+                    .unwrap_or(self.last_container);
+                panes.push(format!(
+                    "{{\"id\":{},\"focused\":{},\"rows\":{},\"cols\":{},\"scroll_offset\":{},\"rect\":[{:.1},{:.1},{:.1},{:.1}],\"screen\":{}}}",
+                    pane_id.0,
+                    pane_id == tab.tree.focused,
+                    view.terminal.rows(),
+                    view.terminal.cols(),
+                    view.scrollback.offset(),
+                    rect.min.x,
+                    rect.min.y,
+                    rect.width(),
+                    rect.height(),
+                    json_string(&view.terminal.screen_text()),
+                ));
+            }
+        }
+        let tab_bar = self.last_tab_bar;
+        let broadcast = self.broadcast.enabled();
+        format!(
+            "{{\"name\":{},\"frame\":{},\"tabs\":{},\"active_tab\":{},\"tab_titles\":[{}],\"history_open\":{},\"preview_open\":{},\"confirm_close\":{},\"broadcast\":{},\"scroll_offset\":{},\"focused_pane\":{},\"tab_bar\":[{:.1},{:.1},{:.1},{:.1}],\"panes\":[{}]}}",
+            json_string(name),
+            self.frame,
+            self.tabs.len(),
+            self.active_tab,
+            tab_titles,
+            self.history.is_open(),
+            self.preview.is_open(),
+            self.confirm_close.is_some(),
+            broadcast,
+            scroll_offset,
+            focused_pane.map(|id| id.to_string()).unwrap_or_else(|| "null".to_string()),
+            tab_bar.min.x,
+            tab_bar.min.y,
+            tab_bar.width(),
+            tab_bar.height(),
+            panes.join(","),
+        )
     }
 }
 

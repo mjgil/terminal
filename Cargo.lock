@@ -2993,9 +2993,11 @@ dependencies = [
  "eframe",
  "egui",
  "portable-pty",
+ "serde",
  "terminal-config",
  "terminal-core",
  "terminal-history",
+ "toml",
 ]
 
 [[package]]

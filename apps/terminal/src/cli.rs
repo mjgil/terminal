@@ -35,6 +35,9 @@ pub enum Mode {
     ClearHistory {
         confirmed: bool,
     },
+    /// `--automation-run`: drive the automation script named by
+    /// `TERMINAL_AUTOMATION_SCRIPT` headlessly (no window) and exit.
+    AutomationRun,
 }
 
 pub fn parse(args: impl Iterator<Item = String>) -> Mode {
@@ -77,6 +80,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Mode {
     };
     let mut clear = false;
     let mut confirmed = false;
+    let mut automation_run = false;
     let mut memory_report = false;
     let mut json = false;
     let mut memory_max: Option<String> = None;
@@ -86,6 +90,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Mode {
             "--check" => {
                 mode = Mode::Check;
             }
+            "--automation-run" => automation_run = true,
             "--clear-history" => clear = true,
             "--yes" => confirmed = true,
             "--memory-report" => memory_report = true,
@@ -105,6 +110,9 @@ pub fn parse(args: impl Iterator<Item = String>) -> Mode {
     }
     if memory_report {
         return Mode::MemoryReport { json };
+    }
+    if automation_run {
+        return Mode::AutomationRun;
     }
     if clear {
         mode = Mode::ClearHistory { confirmed };
@@ -142,6 +150,9 @@ LAYOUTS:
         --export-layout NAME PATH  Write one normalized layout TOML
         --import-layout PATH [--rename ID] [--force]
         --layouts-file PATH        Alternate layouts.toml location
+        --automation-run           Drive TERMINAL_AUTOMATION_SCRIPT headlessly
+                                   (no window) and exit; snapshots go to
+                                   TERMINAL_AUTOMATION_OUT
         --memory-report            Print process memory metrics and component
                                    counters (add --json for JSON output)
         --memory-max SIZE          Launch inside a systemd user scope with
