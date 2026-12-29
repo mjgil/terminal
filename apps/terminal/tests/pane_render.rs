@@ -8,10 +8,11 @@
 
 use eframe::egui;
 use terminal::pane_render::{
-    paint_focus_border, paint_pane, paint_tab_bar, pane_header, pane_rects, tab_rect, CellMetrics,
-    TabItem, ACCENT, TAB_BAR_HEIGHT,
+    paint_focus_border, paint_pane, paint_pane_selected, paint_tab_bar, pane_header, pane_rects,
+    tab_rect, CellMetrics, TabItem, ACCENT, SELECTION_BG, TAB_BAR_HEIGHT,
 };
 use terminal::pane_tree::{IdGen, Node, SplitAxis, TabTree};
+use terminal::selection::{Selection, SelectionKind};
 use terminal_core::Terminal;
 
 fn four_pane_tree() -> (TabTree, Vec<terminal::pane_tree::PaneId>) {
@@ -199,6 +200,43 @@ fn paint_pane_returns_glyph_count_and_skips_continuation_cells() {
     });
     // 3 ASCII + 2 wide glyphs, continuation cells skipped.
     assert_eq!(count, 5);
+}
+
+#[test]
+fn selected_pane_paints_selection_highlight_over_the_selected_cells() {
+    let ctx = egui::Context::default();
+    let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(200.0, 100.0));
+    let mut terminal = Terminal::new(5, 20);
+    terminal.feed("hello world");
+    let metrics = CellMetrics::default();
+    let selection = Selection {
+        pane: 1,
+        kind: SelectionKind::Cell,
+        anchor: (0, 6),
+        head: (0, 10),
+    };
+    let output = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            paint_pane_selected(
+                ui.painter(),
+                rect,
+                &terminal,
+                metrics,
+                false,
+                None,
+                Some(&selection),
+            );
+        });
+    });
+    let mut highlight = 0usize;
+    for clipped in &output.shapes {
+        if let egui::Shape::Rect(shape) = &clipped.shape {
+            if shape.fill == SELECTION_BG && shape.rect.width() > metrics.char_width * 4.0 {
+                highlight += 1;
+            }
+        }
+    }
+    assert_eq!(highlight, 1, "one highlight span across the selected cells");
 }
 
 #[test]

@@ -18,11 +18,11 @@ use crate::broadcast::{deliver, plan_delivery, BroadcastSet};
 use crate::focus::{cycle, directional, route_wheel, Direction, FocusConfig, WheelTarget};
 use crate::history_nav::{HistoryNavConfig, PreviewState};
 use crate::history_ui::HistoryPicker;
-use crate::lifecycle::{CloseDecision, Lifecycle};
+use crate::lifecycle::Lifecycle;
 use crate::osc_bind::{paste_bytes, ImeState, Osc52Policy, TitleBinding};
 use crate::pane_render::{
-    paint_focus_border, paint_pane, paint_tab_bar, pane_header, pane_rects, tab_rect, CellMetrics,
-    TabItem, TAB_BAR_HEIGHT,
+    paint_focus_border, paint_pane_selected_with_border, paint_tab_bar, pane_header, pane_rects,
+    tab_rect, CellMetrics, TabItem, TAB_BAR_HEIGHT,
 };
 use crate::pane_tree::{IdGen, PaneId, SplitAction, SplitAxis, TabTree};
 use crate::resize::{equalize, keyboard_resize, ZoomState};
@@ -236,18 +236,13 @@ impl TerminalApp {
     }
 
     /// Request closing the focused pane; the last pane closes its tab.
-    /// Prompts for confirmation when a child process or foreground command is
-    /// running (§3.2).
+    /// Always presents a confirmation dialog for the Close Pane action.
     pub fn close_focused(&mut self) {
         let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };
         let target = tab.tree.focused;
-        if self.lifecycle.close_decision(target, true) == CloseDecision::Confirm {
-            self.confirm_close = Some(target);
-            return;
-        }
-        self.close_pane_now(target);
+        self.confirm_close = Some(target);
     }
 
     /// Close a pane immediately (confirmation already resolved).
@@ -461,6 +456,7 @@ impl TerminalApp {
 
     fn menu_actions(&mut self, ui: &mut egui::Ui) {
         let mut chosen: Option<&'static str> = None;
+        let multiple_panes = self.has_multiple_panes();
         ui.horizontal(|ui| {
             if ui.button("+ Tab").clicked() {
                 chosen = Some("tab");
@@ -474,10 +470,10 @@ impl TerminalApp {
             if ui.button("Close Pane").clicked() {
                 chosen = Some("close");
             }
-            if ui.button("Next Pane").clicked() {
+            if menu_button(ui, "Next Pane", multiple_panes) {
                 chosen = Some("focus-next");
             }
-            if ui.button("Prev Pane").clicked() {
+            if menu_button(ui, "Prev Pane", multiple_panes) {
                 chosen = Some("focus-prev");
             }
             if ui.button("Equalize").clicked() {
@@ -486,13 +482,22 @@ impl TerminalApp {
             if ui.button("Zoom").clicked() {
                 chosen = Some("zoom");
             }
-            if ui.button("Save Layout...").clicked() {
+            if menu_button(ui, "Save Layout...", multiple_panes) {
                 chosen = Some("save-layout");
             }
         });
         if let Some(action) = chosen {
             self.dispatch_action(action, ui.ctx());
         }
+    }
+
+    /// Whether the active tab is a multi-pane view. Pane cycling and saving a
+    /// layout only make sense with more than one pane in the current view.
+    fn has_multiple_panes(&self) -> bool {
+        self.tabs
+            .get(self.active_tab)
+            .map(|tab| tab.tree.panes().len() > 1)
+            .unwrap_or(false)
     }
 
     /// Apply one named action. Mouse menu buttons, keyboard chords and
@@ -537,12 +542,22 @@ impl TerminalApp {
             "focus-right" => self.focus_direction(Direction::Right),
             "focus-up" => self.focus_direction(Direction::Up),
             "focus-down" => self.focus_direction(Direction::Down),
-            "focus-next" => self.focus_cycle(true),
-            "focus-prev" => self.focus_cycle(false),
+            "focus-next" => {
+                if self.has_multiple_panes() {
+                    self.focus_cycle(true);
+                }
+            }
+            "focus-prev" => {
+                if self.has_multiple_panes() {
+                    self.focus_cycle(false);
+                }
+            }
             "save-layout" => {
                 // In-app Save Layout captures the live window with the
                 // default dialog options (starting locations/commands off).
-                let _ = self.capture_current_window();
+                if self.has_multiple_panes() {
+                    let _ = self.capture_current_window();
+                }
             }
             "broadcast" => self.broadcast.toggle(),
             "history" => self.history.toggle(),
@@ -813,6 +828,11 @@ impl TerminalApp {
         }
     }
 
+    /// Current text selection, if any.
+    pub fn current_selection(&self) -> Option<&crate::selection::Selection> {
+        self.selection.current()
+    }
+
     /// Offset of the focused pane's scrollback viewport (0 = live tail).
     #[allow(dead_code)]
     pub fn focused_scroll_offset(&self) -> usize {
@@ -882,6 +902,7 @@ impl TerminalApp {
         let mut clicked_pane = None;
         let mut wheel_to_pty: Option<(usize, bool)> = None;
         let mut hovered_pane: Option<PaneId> = None;
+        let multiple_panes = rects.len() > 1;
         self.last_rects.clear();
         for (pane_id, rect, too_small) in rects {
             self.last_rects.insert(pane_id, rect);
@@ -895,6 +916,11 @@ impl TerminalApp {
                 self.selection.on_resize();
             }
             let is_focused = pane_id == focused;
+            let pane_selection = self
+                .selection
+                .current()
+                .filter(|selection| selection.pane == pane_id.0)
+                .copied();
             let title = self
                 .titles
                 .get(&pane_id)
@@ -919,15 +945,19 @@ impl TerminalApp {
             );
             if scrolled_rows > 0 {
                 painted += scrolled_rows;
-                paint_focus_border_for_pane(ui.painter(), rect, is_focused);
+                if multiple_panes {
+                    paint_focus_border_for_pane(ui.painter(), rect, is_focused);
+                }
             } else {
-                painted += paint_pane(
+                painted += paint_pane_selected_with_border(
                     ui.painter(),
                     rect,
                     &view.terminal,
                     self.metrics,
                     is_focused,
                     Some(&header),
+                    pane_selection.as_ref(),
+                    multiple_panes,
                 );
             }
             if too_small {
@@ -939,12 +969,14 @@ impl TerminalApp {
                     egui::Color32::from_rgb(220, 170, 90),
                 );
             }
-            let response = ui.interact(
-                rect,
-                ui.id().with(("pane", pane_id.0)),
-                egui::Sense::click(),
-            );
-            if response.clicked() {
+            let response = ui
+                .interact(
+                    rect,
+                    ui.id().with(("pane", pane_id.0)),
+                    egui::Sense::click_and_drag(),
+                )
+                .on_hover_and_drag_cursor(egui::CursorIcon::Text);
+            if response.clicked() || response.drag_started() {
                 clicked_pane = Some(pane_id);
             }
             // Selection (MP-9): drag cell selection, double-click word,
@@ -957,7 +989,11 @@ impl TerminalApp {
                 1
             };
             if response.drag_started() {
-                if let Some(pos) = response.interact_pointer_pos() {
+                let origin = ui
+                    .ctx()
+                    .input(|input| input.pointer.press_origin())
+                    .or_else(|| response.interact_pointer_pos());
+                if let Some(pos) = origin {
                     let cell = cell_at(pos, rect, self.metrics);
                     self.selection.begin(pane_id.0, cell.0, cell.1, clicks);
                 }
@@ -986,7 +1022,19 @@ impl TerminalApp {
             // Wheel routing to the pane under the pointer (§3.6): scrollback
             // unless that pane's app is mouse-reporting.
             if response.hovered() {
-                let scroll = ui.ctx().input(|input| input.smooth_scroll_delta.y);
+                // One wheel event has a single target pane: consume the
+                // delta here so the next pane in the loop does not apply the
+                // same notch again (per-frame `smooth_scroll_delta` is
+                // shared across the whole frame; not consuming it made every
+                // hovered pane scroll, which looked like flicker).
+                let scroll = ui.ctx().input_mut(|input| {
+                    let delta = input.smooth_scroll_delta.y;
+                    if delta != 0.0 {
+                        input.smooth_scroll_delta.y = 0.0;
+                        input.raw_scroll_delta.y = 0.0;
+                    }
+                    delta
+                });
                 if scroll != 0.0 {
                     let reporting =
                         view.terminal.modes().mouse_mode != terminal_core::MouseMode::Off;
@@ -1009,6 +1057,11 @@ impl TerminalApp {
             // under the pointer.
             let focused = crate::focus::hover_focus(self.focus, tab.tree.focused, Some(pane_id));
             tab.tree.focus(focused);
+        }
+        if ui.ctx().input(|input| input.smooth_scroll_delta.y != 0.0) {
+            // egui still has wheel motion buffered for later frames; keep the
+            // frames coming so the scrollback view keeps moving.
+            ui.ctx().request_repaint();
         }
         if let Some((session, up)) = wheel_to_pty {
             // Mouse-reporting pane: send the wheel event to its PTY as a
@@ -1094,17 +1147,29 @@ impl TerminalApp {
         }
         if let Some(pending) = self.confirm_close {
             let mut decision: Option<bool> = None;
-            egui::Window::new("Close pane?").show(ctx, |ui| {
-                ui.label("A process is still running in this pane.");
-                ui.horizontal(|ui| {
-                    if ui.button("Close").clicked() {
-                        decision = Some(true);
+            let running = self
+                .lifecycle
+                .record(pending)
+                .map(|record| record.child_alive || record.foreground_command)
+                .unwrap_or(false);
+            egui::Window::new("Close pane?")
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    if running {
+                        ui.label("A process is still running in this pane.");
+                    } else {
+                        ui.label("Close this pane?");
                     }
-                    if ui.button("Cancel").clicked() {
-                        decision = Some(false);
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Close").clicked() {
+                            decision = Some(true);
+                        }
+                        if ui.button("Cancel").clicked() {
+                            decision = Some(false);
+                        }
+                    });
                 });
-            });
             match decision {
                 Some(true) => self.close_pane_now(pending),
                 Some(false) => self.confirm_close = None,
@@ -1394,6 +1459,21 @@ fn cell_at(pos: egui::Pos2, rect: egui::Rect, metrics: CellMetrics) -> (usize, u
 
 fn paint_focus_border_for_pane(painter: &egui::Painter, rect: egui::Rect, focused: bool) {
     paint_focus_border(painter, rect, focused);
+}
+
+/// Menu button that is visibly dimmed and flat when disabled (web-style
+/// disabled state): muted label, dark fill, and a faint border.
+fn menu_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
+    if enabled {
+        return ui.button(label).clicked();
+    }
+    ui.add_enabled(
+        false,
+        egui::Button::new(egui::RichText::new(label).color(egui::Color32::from_rgb(105, 110, 120)))
+            .fill(egui::Color32::from_rgb(27, 29, 35))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(48, 52, 62))),
+    )
+    .clicked()
 }
 
 fn ctrl_byte(key: egui::Key) -> Option<u8> {

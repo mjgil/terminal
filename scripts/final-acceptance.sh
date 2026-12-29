@@ -61,6 +61,6 @@ PY
 XDG_DATA_HOME="$XDG_DATA" "$PREFIX/bin/terminal" --clear-history --yes >/dev/null
 test ! -e "$XDG_DATA/terminal/history.sqlite3" && echo "history reset ok"
 # Uninstall: remove installed artifacts.
-rm -f "$PREFIX/bin/terminal" "$XDG_DATA/applications/terminal.desktop" "$XDG_DATA/icons/hicolor/scalable/apps/terminal.svg"
+rm -f "$PREFIX/bin/terminal" "$XDG_DATA/applications/terminal.desktop" "$XDG_DATA/icons/hicolor/256x256/apps/terminal.png"
 test ! -e "$PREFIX/bin/terminal" && echo "uninstall ok"
 step "final acceptance complete on $PLATFORM"

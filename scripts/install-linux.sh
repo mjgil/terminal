@@ -9,16 +9,16 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PREFIX="${PREFIX:-$HOME/.local}"
 BIN_DIR="$PREFIX/bin"
 APPS_DIR="${XDG_DATA_HOME:-$PREFIX/share}/applications"
-ICON_DIR="${XDG_DATA_HOME:-$PREFIX/share}/icons/hicolor/scalable/apps"
-ICON_SVG="$REPO_ROOT/apps/terminal/assets/terminal.svg"
+ICON_DIR="${XDG_DATA_HOME:-$PREFIX/share}/icons/hicolor/256x256/apps"
+ICON_PNG="$REPO_ROOT/apps/terminal/assets/terminal.png"
 
 cargo build --release --manifest-path "$REPO_ROOT/Cargo.toml" --bin terminal
 
 install -d "$BIN_DIR" "$APPS_DIR"
 install -m 0755 "$REPO_ROOT/target/release/terminal" "$BIN_DIR/terminal"
-if [[ -f "$ICON_SVG" ]]; then
+if [[ -f "$ICON_PNG" ]]; then
   install -d "$ICON_DIR"
-  install -m 0644 "$ICON_SVG" "$ICON_DIR/terminal.svg"
+  install -m 0644 "$ICON_PNG" "$ICON_DIR/terminal.png"
 fi
 
 cat > "$APPS_DIR/terminal.desktop" <<DESKTOP

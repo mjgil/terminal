@@ -66,7 +66,8 @@ cargo test --release --workspace
 - macOS: `./scripts/install-apps.sh` builds and installs
   `/Applications/Terminal.app` (`com.mjgil.terminal`, ad-hoc or
   `TERMINAL_CODESIGN_IDENTITY` signed) with `Terminal.icns` generated from
-  `apps/terminal/assets/terminal.png` (built by `scripts/make-icon.py`).
+  `apps/terminal/assets/terminal.png` (1024px artwork; `scripts/make-icon.py`
+  is the fallback generator if the PNG is missing).
 - Linux: `./scripts/install-linux.sh` builds and installs
   `~/.local/bin/terminal` plus a `.desktop` entry.
 

@@ -206,6 +206,47 @@ pub fn word_at(terminal: &Terminal, row: usize, col: usize) -> (usize, usize) {
     (start, end)
 }
 
+/// Inclusive cell spans `(row, first_col, last_col)` covered by a selection,
+/// clipped to the terminal grid. Shared by selection rendering so the
+/// highlight matches the text that [`selected_text`] extracts.
+pub fn selection_spans(terminal: &Terminal, selection: &Selection) -> Vec<(usize, usize, usize)> {
+    let rows = terminal.rows();
+    let cols = terminal.cols();
+    if rows == 0 || cols == 0 {
+        return Vec::new();
+    }
+    let (start, end) = selection.normalized();
+    let start_row = start.0.min(rows - 1);
+    let end_row = end.0.min(rows - 1);
+    let mut spans = Vec::new();
+    for row in start_row..=end_row {
+        match selection.kind {
+            SelectionKind::Line => spans.push((row, 0, cols - 1)),
+            SelectionKind::Cell => {
+                let first = if row == start_row { start.1 } else { 0 }.min(cols - 1);
+                let last = if row == end_row { end.1 } else { cols - 1 }.min(cols - 1);
+                if first <= last {
+                    spans.push((row, first, last));
+                }
+            }
+            SelectionKind::Word => {
+                let col = if row == start_row && start.1 < cols {
+                    start.1
+                } else {
+                    0
+                };
+                let (first, last) = word_at(terminal, row, col);
+                let first = first.min(cols - 1);
+                let last = last.min(cols - 1);
+                if first <= last {
+                    spans.push((row, first, last));
+                }
+            }
+        }
+    }
+    spans
+}
+
 /// Extract plain text for a selection from the live grid: rows joined with
 /// `\n`, trailing spaces trimmed per row, cells outside the selection
 /// excluded, wide-character continuation cells skipped.

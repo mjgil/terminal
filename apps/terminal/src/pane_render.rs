@@ -10,6 +10,7 @@ use eframe::egui;
 use terminal_core::{Attrs, Color, Terminal, CONTINUATION};
 
 use crate::pane_tree::{PaneId, PaneRect};
+use crate::selection::{selection_spans, Selection};
 
 /// Height of the tab bar in points.
 pub const TAB_BAR_HEIGHT: f32 = 24.0;
@@ -121,6 +122,7 @@ pub fn paint_tab_bar(painter: &egui::Painter, bar: egui::Rect, tabs: &[TabItem])
 pub const DEFAULT_FG: egui::Color32 = egui::Color32::from_rgb(220, 220, 220);
 pub const DEFAULT_BG: egui::Color32 = egui::Color32::from_rgb(18, 20, 24);
 pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(96, 165, 250);
+pub const SELECTION_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(41, 71, 108, 110);
 
 /// Paint a focus border around the active pane.
 pub fn paint_focus_border(painter: &egui::Painter, rect: egui::Rect, focused: bool) {
@@ -143,15 +145,94 @@ pub fn paint_pane(
     header: Option<&str>,
 ) -> usize {
     let mut scratch = crate::render_scratch::RenderScratch::new();
-    paint_pane_with_scratch(
+    paint_pane_with_scratch_selection(
         painter,
         rect,
         terminal,
         metrics,
         focused,
         header,
+        None,
+        true,
         &mut scratch,
     )
+}
+
+/// Paint one pane including its active text selection highlight.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_pane_selected(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    terminal: &Terminal,
+    metrics: CellMetrics,
+    focused: bool,
+    header: Option<&str>,
+    selection: Option<&Selection>,
+) -> usize {
+    paint_pane_selected_with_border(
+        painter, rect, terminal, metrics, focused, header, selection, true,
+    )
+}
+
+/// Paint one pane including its active selection highlight, optionally
+/// drawing the pane focus border. Single-pane views pass `false` so the
+/// terminal content is not boxed in.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_pane_selected_with_border(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    terminal: &Terminal,
+    metrics: CellMetrics,
+    focused: bool,
+    header: Option<&str>,
+    selection: Option<&Selection>,
+    show_focus_border: bool,
+) -> usize {
+    let mut scratch = crate::render_scratch::RenderScratch::new();
+    paint_pane_with_scratch_selection(
+        painter,
+        rect,
+        terminal,
+        metrics,
+        focused,
+        header,
+        selection,
+        show_focus_border,
+        &mut scratch,
+    )
+}
+
+/// Paint the translucent highlight for `selection` over a pane's live grid.
+/// Returns the number of row-span rectangles painted.
+pub fn paint_selection(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    terminal: &Terminal,
+    selection: &Selection,
+    metrics: CellMetrics,
+) -> usize {
+    let (max_rows, max_cols) = metrics.grid_size(rect);
+    let mut painted = 0usize;
+    for (row, first, last) in selection_spans(terminal, selection) {
+        if row >= max_rows || first >= max_cols {
+            continue;
+        }
+        let last = last.min(max_cols - 1);
+        if first > last {
+            continue;
+        }
+        let min = metrics.cell_pos(rect, row, first);
+        let span = egui::Rect::from_min_size(
+            min,
+            egui::vec2(
+                metrics.char_width * (last - first + 1) as f32,
+                metrics.line_height,
+            ),
+        );
+        painter.rect_filled(span, 0.0, SELECTION_BG);
+        painted += 1;
+    }
+    painted
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -230,6 +311,23 @@ pub fn paint_pane_with_scratch(
     header: Option<&str>,
     scratch: &mut crate::render_scratch::RenderScratch,
 ) -> usize {
+    paint_pane_with_scratch_selection(
+        painter, rect, terminal, metrics, focused, header, None, true, scratch,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_pane_with_scratch_selection(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    terminal: &Terminal,
+    metrics: CellMetrics,
+    focused: bool,
+    header: Option<&str>,
+    selection: Option<&Selection>,
+    show_focus_border: bool,
+    scratch: &mut crate::render_scratch::RenderScratch,
+) -> usize {
     painter.rect_filled(rect, 0.0, DEFAULT_BG);
     let font = egui::FontId::monospace(metrics.line_height * 0.82);
     let mut painted = 0usize;
@@ -288,6 +386,9 @@ pub fn paint_pane_with_scratch(
             );
         }
     }
+    if let Some(selection) = selection {
+        paint_selection(painter, rect, terminal, selection, metrics);
+    }
     if focused {
         let (row, col) = terminal.cursor();
         let cursor_at = metrics.cell_pos(rect, row, col);
@@ -301,7 +402,9 @@ pub fn paint_pane_with_scratch(
             egui::Color32::from_rgba_unmultiplied(200, 220, 255, 90),
         );
     }
-    paint_focus_border(painter, rect, focused);
+    if show_focus_border {
+        paint_focus_border(painter, rect, focused);
+    }
     if let Some(header) = header {
         let strip =
             egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), metrics.line_height));

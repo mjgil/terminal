@@ -9,8 +9,8 @@
 use terminal::osc_bind::Osc52Policy;
 use terminal::selection::{
     bound_copy, copy_selection, osc52_read, osc52_write, scrollback_selection_text, selected_text,
-    word_at, ClipboardSink, MemoryClipboard, Osc52Config, Osc52Stats, SelectionKind,
-    SelectionState, COPY_MAX_BYTES,
+    selection_spans, word_at, ClipboardSink, MemoryClipboard, Osc52Config, Osc52Stats,
+    SelectionKind, SelectionState, COPY_MAX_BYTES,
 };
 use terminal_core::{ParserBounds, Terminal, OSC52_CLIPBOARD_MAX_BYTES};
 
@@ -69,6 +69,22 @@ fn line_selection_returns_the_whole_row() {
     let sel = *state.current().unwrap();
     assert_eq!(sel.kind, SelectionKind::Line);
     assert_eq!(selected_text(&terminal, &sel).unwrap(), "second line");
+}
+
+#[test]
+fn selection_spans_match_cell_word_and_line_granularity() {
+    let terminal = grid();
+    let mut state = state_with_drag(&terminal);
+    let sel = *state.current().unwrap();
+    assert_eq!(selection_spans(&terminal, &sel), vec![(0, 6, 10)]);
+
+    state.begin(1, 0, 8, 2);
+    let sel = *state.current().unwrap();
+    assert_eq!(selection_spans(&terminal, &sel), vec![(0, 6, 10)]);
+
+    state.begin(1, 1, 3, 3);
+    let sel = *state.current().unwrap();
+    assert_eq!(selection_spans(&terminal, &sel), vec![(1, 0, 19)]);
 }
 
 #[test]

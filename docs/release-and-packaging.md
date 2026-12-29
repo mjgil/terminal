@@ -65,7 +65,7 @@ builds stay on the non-LTO `release` profile.
 
 - builds `target/release/terminal` (release profile);
 - installs the binary to `${PREFIX:-$HOME/.local}/bin/terminal` (mode 0755);
-- installs the SVG icon to `${XDG_DATA_HOME:-$PREFIX/share}/icons/hicolor/scalable/apps/terminal.svg`;
+- installs the PNG icon to `${XDG_DATA_HOME:-$PREFIX/share}/icons/hicolor/256x256/apps/terminal.png`;
 - writes `${XDG_DATA_HOME:-$PREFIX/share}/applications/terminal.desktop`
   (`Exec=<prefix>/bin/terminal`, `Categories=System;TerminalEmulator;`);
 - refreshes desktop/icon caches when `update-desktop-database` /
@@ -81,7 +81,7 @@ the script refuses on other platforms).
 | Action | Procedure | Data impact |
 | --- | --- | --- |
 | Rollback binary | Reinstall the previous release (`scripts/install.sh` with the previous checkout, or `git checkout <prev-commit> && scripts/install.sh`); config and history stay compatible while `version = 1` / `PRAGMA user_version = 1` | none |
-| Uninstall (Linux) | `rm ~/.local/bin/terminal ~/.local/share/applications/terminal.desktop ~/.local/share/icons/hicolor/scalable/apps/terminal.svg` | config/history remain unless cleared |
+| Uninstall (Linux) | `rm ~/.local/bin/terminal ~/.local/share/applications/terminal.desktop ~/.local/share/icons/hicolor/256x256/apps/terminal.png` | config/history remain unless cleared |
 | Uninstall (macOS) | `rm -rf "${TERMINAL_APPLICATIONS_DIR:-/Applications}/Terminal.app"` | config/history remain under `~/Library/Application Support/terminal` |
 | Reset config | Delete `$XDG_CONFIG_HOME/terminal` (Linux) or `~/Library/Application Support/terminal` (macOS) `layouts.toml`/`terminal.toml`; defaults return (built-in `default` profile, no layouts) | layouts/profiles reset; history untouched |
 | Reset history | `terminal --clear-history --yes` removes `history.sqlite3`, `-wal`, `-shm`; a fresh schema-v1 DB opens next launch | history cleared; layouts untouched |

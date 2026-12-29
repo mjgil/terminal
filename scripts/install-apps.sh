@@ -26,7 +26,7 @@ fi
 WORKDIR="$(mktemp -d)"
 trap 'rm -rf "$WORKDIR"' EXIT
 
-# Build the .icns from the 256px PNG with iconutil.
+# Build the .icns from the 1024px PNG with iconutil.
 ICONSET="$WORKDIR/Terminal.iconset"
 mkdir -p "$ICONSET"
 for size in 16 32 64 128 256 512; do

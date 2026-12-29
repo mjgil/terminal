@@ -5,7 +5,7 @@
 """Generate the terminal icon PNG (256x256).
 
 No third-party dependencies: draws a rounded dark tile with a prompt chevron
-and a cursor bar (the same glyph as `assets/terminal.svg`), then encodes a PNG
+and a cursor bar (the legacy glyph design), then encodes a PNG
 with zlib/struct. `scripts/install-apps.sh` turns this PNG into the macOS
 `.icns` with `sips` and `iconutil`.
 """
@@ -17,7 +17,7 @@ from pathlib import Path
 
 SIZE = 256
 
-# Palette shared with apps/terminal/assets/terminal.svg.
+# Palette of the legacy generated icon.
 TILE_TOP = (18, 20, 24)
 TILE_BOTTOM = (28, 32, 40)
 SCREEN = (28, 32, 40)

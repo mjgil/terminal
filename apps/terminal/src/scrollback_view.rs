@@ -14,6 +14,12 @@ use terminal_core::{ScrollbackLine, ScrollbackRing, Terminal};
 pub const WHEEL_LINES: usize = 3;
 /// Lines moved by one PageUp/PageDown press (default).
 pub const PAGE_LINES: usize = 12;
+/// Scroll points per line used to convert egui's smoothed wheel delta into
+/// notches: egui multiplies a line wheel by its `line_scroll_speed` (50
+/// points per line by default) to produce `smooth_scroll_delta`.
+pub const WHEEL_POINTS_PER_LINE: f32 = 50.0;
+/// Accumulated-row slack so four quarter-row deltas add up to a whole row.
+const ROW_EPSILON: f32 = 1e-4;
 
 /// Scrollback viewport configuration (per app; defaults per MP-8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,12 +63,14 @@ impl ScrollEffect {
 }
 
 /// Per-pane scrollback viewport state.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ScrollbackView {
     offset: usize,
     /// Number of retained ring lines observed at the last output/resize, so
     /// evictions can shift a pinned offset without jumping.
     seen_lines: usize,
+    /// Fractional scroll rows not yet applied (accumulated across frames).
+    pending_rows: f32,
     config: ScrollbackViewConfig,
 }
 
@@ -78,6 +86,7 @@ impl ScrollbackView {
         Self {
             offset: 0,
             seen_lines: 0,
+            pending_rows: 0.0,
             config,
         }
     }
@@ -85,6 +94,13 @@ impl ScrollbackView {
     /// Current viewport offset (0 = live tail).
     pub fn offset(&self) -> usize {
         self.offset
+    }
+
+    /// Move the viewport to `offset`; an explicit jump supersedes any
+    /// partially accumulated wheel gesture.
+    fn set_offset(&mut self, offset: usize) {
+        self.offset = offset;
+        self.pending_rows = 0.0;
     }
 
     /// True when the viewport is at the live tail.
@@ -112,16 +128,37 @@ impl ScrollbackView {
     }
 
     /// Wheel scrolling: positive delta scrolls towards older lines.
+    ///
+    /// `delta_lines` is egui's *smoothed* scroll delta in points, which is
+    /// fractional and arrives a few points at a time over many frames. It is
+    /// accumulated as rows in `pending_rows` and applied one row at a time;
+    /// the fractional remainder is kept for the next frame. Rounding a small
+    /// delta up to a whole notch (and dropping the remainder) made the
+    /// viewport jump back and forth while scrolling.
     pub fn wheel(&mut self, delta_lines: f32, total_lines: usize) -> ScrollEffect {
-        if delta_lines > 0.0 {
-            let lines = (delta_lines.ceil() as usize).max(1) * self.config.wheel_lines;
-            self.scroll_up(lines, total_lines)
-        } else if delta_lines < 0.0 {
-            let lines = (delta_lines.abs().ceil() as usize).max(1) * self.config.wheel_lines;
-            self.scroll_down(lines, total_lines)
-        } else {
-            ScrollEffect::default()
+        if !delta_lines.is_finite() || delta_lines == 0.0 {
+            return ScrollEffect::default();
         }
+        self.pending_rows += delta_lines / WHEEL_POINTS_PER_LINE;
+        let mut effect = ScrollEffect::default();
+        while self.pending_rows >= 1.0 - ROW_EPSILON {
+            effect = self.scroll_up(1, total_lines);
+            self.pending_rows -= 1.0;
+        }
+        while self.pending_rows <= -1.0 + ROW_EPSILON {
+            effect = self.scroll_down(1, total_lines);
+            self.pending_rows += 1.0;
+        }
+        if self.pending_rows.abs() < ROW_EPSILON {
+            self.pending_rows = 0.0;
+        }
+        effect
+    }
+
+    /// True while part of a smooth wheel gesture is still unapplied; the app
+    /// keeps repainting frames until it is consumed.
+    pub fn is_mid_scroll(&self) -> bool {
+        self.pending_rows != 0.0
     }
 
     /// PageUp: scroll one page towards older lines.
@@ -136,20 +173,20 @@ impl ScrollbackView {
 
     /// Jump to the oldest retained line.
     pub fn scroll_home(&mut self, total_lines: usize) -> ScrollEffect {
-        self.offset = total_lines;
+        self.set_offset(total_lines);
         ScrollEffect::default()
     }
 
     /// Jump back to the live tail (End / typing).
     pub fn scroll_end(&mut self) -> ScrollEffect {
-        self.offset = 0;
+        self.set_offset(0);
         ScrollEffect::default()
     }
 
     /// Typing into the pane returns to the live tail when configured.
     pub fn on_typing(&mut self) -> ScrollEffect {
         if self.config.follow_on_typing {
-            self.offset = 0;
+            self.set_offset(0);
         }
         ScrollEffect::default()
     }

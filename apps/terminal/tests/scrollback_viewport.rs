@@ -9,7 +9,7 @@
 use terminal::scrollback_paint::{paint_scrollback, visible_rows};
 use terminal::scrollback_view::{
     is_scrolled, viewport_rows, viewport_window, ScrollEffect, ScrollbackView,
-    ScrollbackViewConfig, ViewportRow, PAGE_LINES, WHEEL_LINES,
+    ScrollbackViewConfig, ViewportRow, PAGE_LINES, WHEEL_LINES, WHEEL_POINTS_PER_LINE,
 };
 use terminal_core::{ScrollbackLimits, Terminal};
 
@@ -47,7 +47,7 @@ fn per_pane_offsets_are_independent() {
 fn scroll_operations_are_inert_and_never_write_or_resize() {
     let mut view = ScrollbackView::default();
     let effects: Vec<ScrollEffect> = vec![
-        view.wheel(WHEEL_LINES as f32, 50),
+        view.wheel(WHEEL_LINES as f32 * WHEEL_POINTS_PER_LINE, 50),
         view.page_up(50),
         view.scroll_up(5, 50),
         view.page_down(50),
@@ -70,9 +70,12 @@ fn scroll_operations_are_inert_and_never_write_or_resize() {
 #[test]
 fn wheel_page_and_keyboard_scrolling_move_the_viewport() {
     let mut view = ScrollbackView::default();
-    view.wheel(1.0, 100);
+    // egui's smoothed wheel delta is in points; one notch is
+    // WHEEL_LINES rows = WHEEL_LINES * WHEEL_POINTS_PER_LINE points.
+    let notch = WHEEL_LINES as f32 * WHEEL_POINTS_PER_LINE;
+    view.wheel(notch, 100);
     assert_eq!(view.offset(), WHEEL_LINES);
-    view.wheel(-1.0, 100);
+    view.wheel(-notch, 100);
     assert_eq!(view.offset(), 0);
     view.page_up(100);
     assert_eq!(view.offset(), PAGE_LINES);
@@ -89,11 +92,49 @@ fn wheel_page_and_keyboard_scrolling_move_the_viewport() {
 }
 
 #[test]
+fn smooth_wheel_gesture_accumulates_and_keeps_its_remainder() {
+    // A smooth (trackpad/momentum) gesture arrives as many tiny deltas. Each
+    // one must accumulate: the old code rounded every small delta up to a
+    // whole notch and threw the remainder away, so the viewport jumped back
+    // and forth (flicker) instead of scrolling.
+    let mut view = ScrollbackView::default();
+    let per_frame = WHEEL_POINTS_PER_LINE / 4.0; // a quarter row per frame
+    for frame in 1..=4 {
+        view.wheel(per_frame, 100);
+        assert_eq!(view.offset(), frame / 4, "one row per four tiny deltas");
+    }
+    // Not enough motion for a row: the offset does not move, and the partial
+    // row is still remembered for the next frame.
+    let before = view.offset();
+    view.wheel(20.0, 100);
+    assert_eq!(view.offset(), before);
+    assert!(view.is_mid_scroll(), "partial row kept for the next frame");
+    view.wheel(30.0, 100);
+    assert_eq!(view.offset(), before + 1);
+    assert!(!view.is_mid_scroll());
+
+    // Half a row is not enough for a row, but a further half is.
+    view.wheel(WHEEL_POINTS_PER_LINE / 2.0, 100);
+    assert_eq!(view.offset(), before + 1);
+    assert!(view.is_mid_scroll());
+    view.wheel(WHEEL_POINTS_PER_LINE / 2.0, 100);
+    assert_eq!(view.offset(), before + 2);
+    assert!(!view.is_mid_scroll());
+    let up = view.offset();
+
+    // Downwards mirrors upwards.
+    for frame in 1..=4 {
+        view.wheel(-per_frame, 100);
+        assert_eq!(view.offset(), up - frame / 4);
+    }
+}
+
+#[test]
 fn offset_is_clamped_to_retained_lines() {
     let mut view = ScrollbackView::default();
     view.scroll_up(500, 12);
     assert_eq!(view.offset(), 12);
-    view.wheel(100.0, 12);
+    view.wheel(WHEEL_LINES as f32 * WHEEL_POINTS_PER_LINE * 100.0, 12);
     assert_eq!(view.offset(), 12);
     view.page_down(12);
     assert!(view.offset() < 12);
