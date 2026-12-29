@@ -15,6 +15,7 @@ path = [
     "docs/sbom.json",
     "rust-toolchain.toml",
     "rustfmt.toml",
+    "skills/*/SKILL.md",
     ".github/workflows/*.yml",
     "apps/terminal/assets/*",
 ]
