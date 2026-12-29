@@ -100,11 +100,11 @@ fn start_dir_home_echo_roundtrip_and_quit() {
         r#"
 [[step]]
 op = "text"
-text = "echo AUTOMATION_MARKER_$((6*7))\n"
+text = "echo AUTOMATION_MARKER_$((6*7)); echo HOME_PATH_$HOME\n"
 
 [[step]]
 op = "wait_screen"
-text = "AUTOMATION_MARKER_42"
+text = "HOME_PATH_/"
 timeout_ms = 20000
 
 [[step]]
