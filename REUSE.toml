@@ -16,6 +16,7 @@ path = [
     "rust-toolchain.toml",
     "rustfmt.toml",
     "skills/*/SKILL.md",
+    "skills/terminal-app-update/SKILL.md",
     ".github/workflows/*.yml",
     "apps/terminal/assets/*",
 ]
