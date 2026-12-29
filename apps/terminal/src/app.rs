@@ -1487,19 +1487,16 @@ fn paint_focus_border_for_pane(painter: &egui::Painter, rect: egui::Rect, focuse
     paint_focus_border(painter, rect, focused);
 }
 
-/// Menu button that is visibly dimmed and flat when disabled (web-style
-/// disabled state): muted label, dark fill, and a faint border.
+/// Menu button rendered at 50% opacity when disabled.
 fn menu_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
     if enabled {
         return ui.button(label).clicked();
     }
-    ui.add_enabled(
-        false,
-        egui::Button::new(egui::RichText::new(label).color(egui::Color32::from_rgb(105, 110, 120)))
-            .fill(egui::Color32::from_rgb(27, 29, 35))
-            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(48, 52, 62))),
-    )
-    .clicked()
+    ui.scope(|ui| {
+        ui.set_opacity(0.5);
+        ui.add_enabled(false, egui::Button::new(label)).clicked()
+    })
+    .inner
 }
 
 fn ctrl_byte(key: egui::Key) -> Option<u8> {
