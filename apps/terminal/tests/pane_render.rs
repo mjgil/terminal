@@ -8,8 +8,8 @@
 
 use eframe::egui;
 use terminal::pane_render::{
-    paint_focus_border, paint_pane, paint_pane_selected, paint_tab_bar, pane_header, pane_rects,
-    tab_rect, CellMetrics, TabItem, ACCENT, SELECTION_BG, TAB_BAR_HEIGHT,
+    paint_pane, paint_pane_selected, paint_tab_bar, pane_header, pane_rects, tab_rect, CellMetrics,
+    TabItem, ACCENT, FOCUSED_BG, SELECTION_BG, TAB_BAR_HEIGHT,
 };
 use terminal::pane_tree::{IdGen, Node, SplitAxis, TabTree};
 use terminal::selection::{Selection, SelectionKind};
@@ -85,8 +85,8 @@ fn tab_bar_segments_partition_the_bar_and_active_tab_is_highlighted() {
     assert!((first.width() - second.width()).abs() < 0.01);
     assert!(second.left() >= first.right() - 0.01);
 
-    // Headless egui pass: painting the tab bar emits shapes including the
-    // accent underline for the active tab only.
+    // Headless egui pass: painting the tab bar emits shapes, and the active
+    // tab is marked by its background only — no accent underline.
     let ctx = egui::Context::default();
     let tabs = vec![
         TabItem {
@@ -113,7 +113,7 @@ fn tab_bar_segments_partition_the_bar_and_active_tab_is_highlighted() {
             }
         }
     }
-    assert_eq!(accent_found, 1, "exactly one active-tab underline");
+    assert_eq!(accent_found, 0, "no active-tab underline");
 }
 
 #[test]
@@ -140,43 +140,62 @@ fn headless_four_pane_render_paints_all_panes_without_panics() {
             }
         });
     });
-    // Each pane has glyphs painted: shapes must be non-empty and must include
-    // the focus border stroke colour.
+    // Each pane has glyphs painted: shapes must be non-empty, no accent focus
+    // border may be drawn, and exactly the focused pane uses the lighter bg.
     assert!(!output.shapes.is_empty());
     let mut focus_strokes = 0usize;
+    let mut lighter_bgs = 0usize;
     for clipped in &output.shapes {
         if let egui::Shape::Rect(rect) = &clipped.shape {
             if rect.stroke.color == ACCENT {
                 focus_strokes += 1;
             }
-        }
-    }
-    assert_eq!(focus_strokes, 1, "exactly one focused pane border");
-}
-
-#[test]
-fn unfocused_pane_border_is_neutral_and_focused_is_accent() {
-    let ctx = egui::Context::default();
-    let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 50.0));
-    let output = ctx.run(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            paint_focus_border(ui.painter(), rect, true);
-            paint_focus_border(ui.painter(), rect.translate(egui::vec2(110.0, 0.0)), false);
-        });
-    });
-    let mut accent = 0;
-    let mut neutral = 0;
-    for clipped in &output.shapes {
-        if let egui::Shape::Rect(shape) = &clipped.shape {
-            if shape.stroke.color == ACCENT {
-                accent += 1;
-            } else if shape.stroke.width > 0.0 && shape.stroke.color != egui::Color32::TRANSPARENT {
-                neutral += 1;
+            if rect.fill == FOCUSED_BG {
+                lighter_bgs += 1;
             }
         }
     }
-    assert_eq!(accent, 1);
-    assert_eq!(neutral, 1);
+    assert_eq!(focus_strokes, 0, "no blue focus box around panes");
+    assert_eq!(lighter_bgs, 1, "exactly one focused pane background");
+}
+
+#[test]
+fn focused_pane_has_lighter_background_and_no_focus_border() {
+    let ctx = egui::Context::default();
+    let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 50.0));
+    let metrics = CellMetrics::default();
+    let terminal = Terminal::new(2, 10);
+    let output = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            paint_pane(ui.painter(), rect, &terminal, metrics, true, Some("pane"));
+            paint_pane(
+                ui.painter(),
+                rect.translate(egui::vec2(110.0, 0.0)),
+                &terminal,
+                metrics,
+                false,
+                Some("pane"),
+            );
+        });
+    });
+    let mut focused_bg = 0;
+    let mut default_bg = 0;
+    let mut strokes = 0;
+    for clipped in &output.shapes {
+        if let egui::Shape::Rect(shape) = &clipped.shape {
+            if shape.fill == FOCUSED_BG {
+                focused_bg += 1;
+            } else if shape.fill == terminal::pane_render::DEFAULT_BG {
+                default_bg += 1;
+            }
+            if shape.stroke.width > 0.0 && shape.stroke.color != egui::Color32::TRANSPARENT {
+                strokes += 1;
+            }
+        }
+    }
+    assert_eq!(focused_bg, 1, "focused pane uses the lighter background");
+    assert_eq!(default_bg, 1, "unfocused pane keeps the default background");
+    assert_eq!(strokes, 0, "pane edges are not outlined");
 }
 
 #[test]

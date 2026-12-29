@@ -98,13 +98,6 @@ pub fn paint_tab_bar(painter: &egui::Painter, bar: egui::Rect, tabs: &[TabItem])
             egui::Color32::from_rgb(34, 37, 44)
         };
         painter.rect_filled(rect.shrink2(egui::vec2(1.0, 2.0)), 2.0, bg);
-        if tab.active {
-            let underline = egui::Rect::from_min_size(
-                egui::pos2(rect.left() + 4.0, rect.bottom() - 2.0),
-                egui::vec2((rect.width() - 8.0).max(1.0), 2.0),
-            );
-            painter.rect_filled(underline, 0.0, ACCENT);
-        }
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
@@ -122,17 +115,9 @@ pub fn paint_tab_bar(painter: &egui::Painter, bar: egui::Rect, tabs: &[TabItem])
 pub const DEFAULT_FG: egui::Color32 = egui::Color32::from_rgb(220, 220, 220);
 pub const DEFAULT_BG: egui::Color32 = egui::Color32::from_rgb(18, 20, 24);
 pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(96, 165, 250);
+/// Lighter background for the selected (focused) terminal pane.
+pub const FOCUSED_BG: egui::Color32 = egui::Color32::from_rgb(32, 36, 44);
 pub const SELECTION_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(41, 71, 108, 110);
-
-/// Paint a focus border around the active pane.
-pub fn paint_focus_border(painter: &egui::Painter, rect: egui::Rect, focused: bool) {
-    let stroke = if focused {
-        egui::Stroke::new(2.0, ACCENT)
-    } else {
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(48, 52, 62))
-    };
-    painter.rect_stroke(rect.shrink(0.5), 0.0, stroke);
-}
 
 /// Paint one pane's grid from borrowed cells (no full-grid clones), the cursor
 /// and an optional title/cwd line. Returns the number of glyphs painted.
@@ -153,7 +138,6 @@ pub fn paint_pane(
         focused,
         header,
         None,
-        true,
         &mut scratch,
     )
 }
@@ -169,25 +153,6 @@ pub fn paint_pane_selected(
     header: Option<&str>,
     selection: Option<&Selection>,
 ) -> usize {
-    paint_pane_selected_with_border(
-        painter, rect, terminal, metrics, focused, header, selection, true,
-    )
-}
-
-/// Paint one pane including its active selection highlight, optionally
-/// drawing the pane focus border. Single-pane views pass `false` so the
-/// terminal content is not boxed in.
-#[allow(clippy::too_many_arguments)]
-pub fn paint_pane_selected_with_border(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    terminal: &Terminal,
-    metrics: CellMetrics,
-    focused: bool,
-    header: Option<&str>,
-    selection: Option<&Selection>,
-    show_focus_border: bool,
-) -> usize {
     let mut scratch = crate::render_scratch::RenderScratch::new();
     paint_pane_with_scratch_selection(
         painter,
@@ -197,7 +162,6 @@ pub fn paint_pane_selected_with_border(
         focused,
         header,
         selection,
-        show_focus_border,
         &mut scratch,
     )
 }
@@ -312,7 +276,7 @@ pub fn paint_pane_with_scratch(
     scratch: &mut crate::render_scratch::RenderScratch,
 ) -> usize {
     paint_pane_with_scratch_selection(
-        painter, rect, terminal, metrics, focused, header, None, true, scratch,
+        painter, rect, terminal, metrics, focused, header, None, scratch,
     )
 }
 
@@ -325,10 +289,10 @@ fn paint_pane_with_scratch_selection(
     focused: bool,
     header: Option<&str>,
     selection: Option<&Selection>,
-    show_focus_border: bool,
     scratch: &mut crate::render_scratch::RenderScratch,
 ) -> usize {
-    painter.rect_filled(rect, 0.0, DEFAULT_BG);
+    let bg = if focused { FOCUSED_BG } else { DEFAULT_BG };
+    painter.rect_filled(rect, 0.0, bg);
     let font = egui::FontId::monospace(metrics.line_height * 0.82);
     let mut painted = 0usize;
     let rows = terminal.rows().min(metrics.grid_size(rect).0);
@@ -401,9 +365,6 @@ fn paint_pane_with_scratch_selection(
             0.0,
             egui::Color32::from_rgba_unmultiplied(200, 220, 255, 90),
         );
-    }
-    if show_focus_border {
-        paint_focus_border(painter, rect, focused);
     }
     if let Some(header) = header {
         let strip =

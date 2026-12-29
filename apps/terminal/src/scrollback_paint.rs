@@ -9,7 +9,7 @@
 use eframe::egui;
 use terminal_core::ScrollbackLine;
 
-use crate::pane_render::{CellMetrics, ACCENT, DEFAULT_BG, DEFAULT_FG};
+use crate::pane_render::{CellMetrics, ACCENT, DEFAULT_BG, DEFAULT_FG, FOCUSED_BG};
 use crate::scrollback_view::{is_scrolled, viewport_window, ScrollbackView};
 
 /// Number of rows that fit in `rect` at `metrics`.
@@ -26,11 +26,13 @@ pub fn paint_scrollback(
     ring: &terminal_core::ScrollbackRing,
     view: &ScrollbackView,
     metrics: CellMetrics,
+    focused: bool,
 ) -> usize {
     if !is_scrolled(view, ring) {
         return 0;
     }
-    painter.rect_filled(rect, 0.0, DEFAULT_BG);
+    let bg = if focused { FOCUSED_BG } else { DEFAULT_BG };
+    painter.rect_filled(rect, 0.0, bg);
     let height = visible_rows(rect, metrics);
     let font = egui::FontId::monospace(metrics.line_height * 0.82);
     let window = viewport_window(ring, view.offset(), height);

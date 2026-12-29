@@ -21,8 +21,8 @@ use crate::history_ui::HistoryPicker;
 use crate::lifecycle::Lifecycle;
 use crate::osc_bind::{paste_bytes, ImeState, Osc52Policy, TitleBinding};
 use crate::pane_render::{
-    paint_focus_border, paint_pane_selected_with_border, paint_tab_bar, pane_header, pane_rects,
-    tab_rect, CellMetrics, TabItem, TAB_BAR_HEIGHT,
+    paint_pane_selected, paint_tab_bar, pane_header, pane_rects, tab_rect, CellMetrics, TabItem,
+    TAB_BAR_HEIGHT,
 };
 use crate::pane_tree::{IdGen, PaneId, SplitAction, SplitAxis, TabTree};
 use crate::resize::{equalize, keyboard_resize, ZoomState};
@@ -928,7 +928,6 @@ impl TerminalApp {
         let mut clicked_pane = None;
         let mut wheel_to_pty: Option<(usize, bool)> = None;
         let mut hovered_pane: Option<PaneId> = None;
-        let multiple_panes = rects.len() > 1;
         self.last_rects.clear();
         for (pane_id, rect, too_small) in rects {
             self.last_rects.insert(pane_id, rect);
@@ -968,14 +967,12 @@ impl TerminalApp {
                 view.terminal.scrollback(),
                 &view.scrollback,
                 self.metrics,
+                is_focused,
             );
             if scrolled_rows > 0 {
                 painted += scrolled_rows;
-                if multiple_panes {
-                    paint_focus_border_for_pane(ui.painter(), rect, is_focused);
-                }
             } else {
-                painted += paint_pane_selected_with_border(
+                painted += paint_pane_selected(
                     ui.painter(),
                     rect,
                     &view.terminal,
@@ -983,7 +980,6 @@ impl TerminalApp {
                     is_focused,
                     Some(&header),
                     pane_selection.as_ref(),
-                    multiple_panes,
                 );
             }
             if too_small {
@@ -1481,10 +1477,6 @@ fn cell_at(pos: egui::Pos2, rect: egui::Rect, metrics: CellMetrics) -> (usize, u
         .floor()
         .max(0.0) as usize;
     (row, col)
-}
-
-fn paint_focus_border_for_pane(painter: &egui::Painter, rect: egui::Rect, focused: bool) {
-    paint_focus_border(painter, rect, focused);
 }
 
 /// Menu button rendered at 50% opacity when disabled.

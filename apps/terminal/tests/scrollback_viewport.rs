@@ -256,8 +256,14 @@ fn paint_scrollback_reads_ring_rows_headlessly_and_paints_indicator() {
     let mut painted_at_tail = usize::MAX;
     let _ = ctx.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            painted_at_tail =
-                paint_scrollback(ui.painter(), rect, terminal.scrollback(), &view, metrics);
+            painted_at_tail = paint_scrollback(
+                ui.painter(),
+                rect,
+                terminal.scrollback(),
+                &view,
+                metrics,
+                true,
+            );
         });
     });
     assert_eq!(painted_at_tail, 0);
@@ -266,8 +272,14 @@ fn paint_scrollback_reads_ring_rows_headlessly_and_paints_indicator() {
     let expected_rows = terminal.scrollback().len().min(height);
     let output = ctx.run(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            let painted =
-                paint_scrollback(ui.painter(), rect, terminal.scrollback(), &view, metrics);
+            let painted = paint_scrollback(
+                ui.painter(),
+                rect,
+                terminal.scrollback(),
+                &view,
+                metrics,
+                true,
+            );
             assert_eq!(painted, expected_rows);
         });
     });
