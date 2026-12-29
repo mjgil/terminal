@@ -294,3 +294,85 @@ fn paint_scrollback_reads_ring_rows_headlessly_and_paints_indicator() {
     }
     assert_eq!(accent_shapes, 1, "scroll indicator painted once");
 }
+
+#[test]
+fn paint_scrollback_keeps_per_run_colors_and_attributes() {
+    // Scrolled-away lines must render with their original SGR colors and
+    // attributes (bold brightening, reverse video, underline), not as flat
+    // default-coloured text.
+    let mut terminal = Terminal::new(3, 20);
+    terminal.set_scrollback_limits(ScrollbackLimits {
+        max_lines: 50,
+        max_bytes: 1024 * 1024,
+    });
+    terminal.feed("plain\r\n\x1b[31mred\x1b[0m \x1b[1;32mbold\x1b[0m \x1b[7mrev\x1b[0m\r\n\x1b[4munder\x1b[0m\r\n");
+    for index in 0..10 {
+        terminal.feed(&format!("tail{index}\r\n"));
+    }
+    let mut view = ScrollbackView::default();
+    view.scroll_home(terminal.scrollback().len() / 2);
+    let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(200.0, 400.0));
+    let metrics = terminal::pane_render::CellMetrics::default();
+    let ctx = egui::Context::default();
+    // First frame: egui lays out fonts lazily; run once so the second frame
+    // produces the painted tessellation shapes.
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            paint_scrollback(
+                ui.painter(),
+                rect,
+                terminal.scrollback(),
+                &view,
+                metrics,
+                false,
+            );
+        });
+    });
+
+    let output = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            paint_scrollback(
+                ui.painter(),
+                rect,
+                terminal.scrollback(),
+                &view,
+                metrics,
+                false,
+            );
+        });
+    });
+    let mut text_colors: Vec<egui::Color32> = Vec::new();
+    let mut underline_strokes = 0usize;
+    for clipped in &output.shapes {
+        match &clipped.shape {
+            egui::Shape::Text(text) => text_colors.push(text.galley.job.sections[0].format.color),
+            egui::Shape::LineSegment { stroke, .. } => {
+                if stroke.width > 0.0 {
+                    underline_strokes += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    // Red (ANSI 1) and bright green (ANSI 2 + bold -> 10) glyph runs.
+    let red = terminal::pane_render::ansi_color(1);
+    let bright_green = terminal::pane_render::ansi_color(10);
+    assert!(
+        text_colors.contains(&red),
+        "red run must keep its color: {text_colors:?}"
+    );
+    assert!(
+        text_colors.contains(&bright_green),
+        "bold green run must keep its brightened color: {text_colors:?}"
+    );
+    assert!(
+        !text_colors.iter().all(|color| *color
+            == terminal::pane_render::resolve_color(
+                terminal_core::Color::Default,
+                terminal::pane_render::DEFAULT_FG,
+                false
+            )),
+        "scrolled text must not be flat default-colored"
+    );
+    assert!(underline_strokes >= 1, "underline run keeps its underline");
+}

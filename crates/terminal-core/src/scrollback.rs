@@ -48,12 +48,24 @@ pub struct ScrollbackLine {
     /// UTF-8 text without continuation cells; combining marks stay attached
     /// to their base character.
     pub text: String,
-    /// Run-length style runs covering every visual cell of the line.
+    /// Run-length style runs covering every base glyph of the line, in step
+    /// with `text` (one run unit per glyph).
     pub runs: Vec<StyleRun>,
     /// Visual column width of the line.
     pub width: u16,
     /// True when the logical line wrapped onto the next screen row.
     pub wrapped: bool,
+}
+
+/// Append `len` glyphs of one style to `runs`, merging with the previous run
+/// when the style matches.
+fn push_run(runs: &mut Vec<StyleRun>, len: u16, fg: Color, bg: Color, attrs: Attrs) {
+    match runs.last_mut() {
+        Some(run) if run.fg == fg && run.bg == bg && run.attrs == attrs => {
+            run.len = run.len.saturating_add(len);
+        }
+        _ => runs.push(StyleRun { len, fg, bg, attrs }),
+    }
 }
 
 impl ScrollbackLine {
@@ -243,6 +255,12 @@ impl Terminal {
     }
 
     /// Build a compact [`ScrollbackLine`] from one screen row.
+    ///
+    /// `text` holds one glyph string per base cell (continuation cells and
+    /// trailing blanks contribute nothing) and `runs` keeps one length unit
+    /// per base cell as well, so the two stay in step by character count;
+    /// the renderer derives visual columns from each glyph's width. `width`
+    /// is the captured visual column width of the row.
     pub(crate) fn compact_line_from_row(&self, row: usize) -> Option<ScrollbackLine> {
         if row >= self.rows {
             return None;
@@ -267,17 +285,7 @@ impl Terminal {
             }
             text.push_str(&piece);
             width = width.saturating_add(if cell.ch == CONTINUATION { 0 } else { 1 });
-            match runs.last_mut() {
-                Some(run) if run.fg == cell.fg && run.bg == cell.bg && run.attrs == cell.attrs => {
-                    run.len = run.len.saturating_add(1);
-                }
-                Some(_) | None => runs.push(StyleRun {
-                    len: 1,
-                    fg: cell.fg,
-                    bg: cell.bg,
-                    attrs: cell.attrs,
-                }),
-            }
+            push_run(&mut runs, 1, cell.fg, cell.bg, cell.attrs);
         }
         // Trim trailing blank columns from text and runs.
         let trimmed_len = text.trim_end_matches(' ').len();
