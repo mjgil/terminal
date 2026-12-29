@@ -6,8 +6,9 @@ Related: [multipane spec](../spec-multipane.md) · [architecture](../architectur
 [documentation plan](../documentation-plan.md)
 
 Defaults follow MP-9/§5 of the multipane spec: `Ctrl+Shift+...` on Linux and
-`Cmd+...` on macOS for app-level actions. The egui app currently accepts the
-Ctrl+Shift bindings below plus the menu buttons; every action is reachable
+`Cmd+...` on macOS for app-level actions. Native macOS copy/paste
+(`Cmd+C`/`Cmd+V`) and select-all (`Cmd+A`) are wired alongside the
+`Ctrl+Shift` bindings below and the menu buttons; every action is reachable
 from the keyboard (see [accessibility](../accessibility.md)) and the menu bar
 exposes the same actions on both platforms.
 
@@ -79,8 +80,9 @@ Keyboard input is always routed only to the focused pane.
 | Cell selection | mouse drag inside a pane | Select a cell range (one pane only) |
 | Word selection | double-click | Select the word at the pointer (alphanumeric/`_` run) |
 | Line selection | triple-click | Select the whole row |
-| Copy | `Ctrl+Shift+C` | Copy the selection as plain text (trailing spaces trimmed, ≤ 1 MiB) to the system clipboard (and primary on Linux) |
-| Paste | paste event | Insert into the focused pane; bracketed-paste framed when `?2004` is active |
+| Select all | `Cmd+A` (macOS) / `Ctrl+Shift+A` | Select the whole focused pane grid |
+| Copy | `Cmd+C` (macOS) / `Ctrl+Shift+C` | Copy the selection as plain text (trailing spaces trimmed, ≤ 1 MiB) to the system clipboard (and primary on Linux) |
+| Paste | `Cmd+V` (macOS) / paste event | Insert into the focused pane; bracketed-paste framed when `?2004` is active |
 | Clear selection | click, `Escape`, resize, pane close | Selection is cleared |
 
 ## Pane lifecycle (task 15)

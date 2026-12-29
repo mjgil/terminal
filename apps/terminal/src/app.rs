@@ -626,6 +626,21 @@ impl TerminalApp {
                         }
                         bytes.extend_from_slice(text.as_bytes());
                     }
+                    egui::Event::Copy => {
+                        // egui-winit translates the platform copy accelerator
+                        // (Cmd+C on macOS, Ctrl+C elsewhere) into Event::Copy
+                        // before emitting a key event. Treat it as a terminal
+                        // copy on macOS or when Shift selects the app copy
+                        // binding; on other platforms preserve Ctrl+C as the
+                        // terminal interrupt byte.
+                        let copy_binding =
+                            cfg!(target_os = "macos") || ctx.input(|input| input.modifiers.shift);
+                        if copy_binding {
+                            action = Some("copy");
+                        } else {
+                            bytes.push(0x03);
+                        }
+                    }
                     egui::Event::Paste(text) => {
                         bytes.extend_from_slice(&paste_bytes(&view.terminal, text, 1024 * 1024));
                     }
@@ -650,6 +665,17 @@ impl TerminalApp {
                                 egui::Key::ArrowDown => action = Some("pane-nav-down"),
                                 _ => {}
                             }
+                            continue;
+                        }
+                        // Native macOS Select All. Linux/Windows Ctrl+A
+                        // remains the shell's readline beginning-of-line key.
+                        if modifiers.mac_cmd
+                            && !modifiers.ctrl
+                            && !modifiers.alt
+                            && !modifiers.shift
+                            && *key == egui::Key::A
+                        {
+                            action = Some("select-all");
                             continue;
                         }
                         if modifiers.ctrl && modifiers.shift && !modifiers.alt {
