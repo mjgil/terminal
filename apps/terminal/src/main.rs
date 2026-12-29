@@ -6,6 +6,22 @@
 use terminal::cli;
 
 use eframe::egui;
+use std::sync::Arc;
+
+/// Application artwork, embedded so the macOS Dock tile (set at runtime by
+/// eframe via `NSApp.setApplicationIconImage`) matches the bundle `.icns`
+/// instead of eframe's default egui icon.
+fn app_icon() -> Arc<egui::IconData> {
+    let image = image::load_from_memory(include_bytes!("../assets/terminal.png"))
+        .expect("failed to decode apps/terminal/assets/terminal.png")
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    Arc::new(egui::IconData {
+        rgba: image.into_raw(),
+        width,
+        height,
+    })
+}
 
 fn main() -> eframe::Result<()> {
     match cli::parse(std::env::args().skip(1)) {
@@ -49,6 +65,7 @@ fn main() -> eframe::Result<()> {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Terminal")
+            .with_icon(app_icon())
             .with_inner_size([960.0, 640.0])
             .with_min_inner_size([480.0, 320.0]),
         ..Default::default()
