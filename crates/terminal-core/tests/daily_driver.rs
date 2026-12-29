@@ -150,8 +150,18 @@ fn resize_under_load_keeps_scrollback_and_screen_consistent() {
         .scrollback()
         .line(terminal.scrollback().len() - 1)
         .unwrap();
+    // A row that scrolls off after a narrow resize can be a wrapped
+    // continuation of the logical output line (for example "put text"), so
+    // assert it is a fragment of recent output rather than necessarily the
+    // start of the line.
+    let recent_templates: Vec<String> = (1990..2000)
+        .map(|index| format!("line {index} with some output text"))
+        .collect();
     assert!(
-        newest.text.starts_with("line "),
+        !newest.text.is_empty()
+            && recent_templates
+                .iter()
+                .any(|line| line.contains(&newest.text)),
         "newest output retained: {:?}",
         newest.text
     );

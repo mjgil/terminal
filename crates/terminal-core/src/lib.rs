@@ -269,9 +269,17 @@ impl Terminal {
     }
 
     /// Resize the screen, preserving the top-left overlap and clamping the cursor.
+    ///
+    /// A full-height scroll region follows the new height: the desktop app
+    /// starts a pane at 24 rows and resizes it to the real pane size on the
+    /// first frame, and a stale scroll bottom left the new rows outside the
+    /// scrolling area (the screen silently stopped using them). A custom
+    /// region (for example an htop header) is clamped to the new grid and
+    /// falls back to the full screen when it no longer fits.
     pub fn resize(&mut self, rows: usize, cols: usize) {
         let rows = rows.max(1);
         let cols = cols.max(1);
+        let default_region = self.scroll_top == 0 && self.scroll_bottom + 1 >= self.rows;
         let mut cells = vec![Cell::default(); rows * cols];
         let copy_rows = self.rows.min(rows);
         let copy_cols = self.cols.min(cols);
@@ -288,6 +296,17 @@ impl Terminal {
         self.pending_wrap = false;
         self.combining.clear();
         self.hyperlinks.clamp_cols(rows, cols);
+        if default_region {
+            self.scroll_top = 0;
+            self.scroll_bottom = rows - 1;
+        } else {
+            self.scroll_top = self.scroll_top.min(rows - 1);
+            self.scroll_bottom = self.scroll_bottom.min(rows - 1);
+            if self.scroll_top >= self.scroll_bottom {
+                self.scroll_top = 0;
+                self.scroll_bottom = rows - 1;
+            }
+        }
     }
 
     fn reset_pen(&mut self) {

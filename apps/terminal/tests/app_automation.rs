@@ -133,6 +133,56 @@ name = "bye"
 }
 
 #[test]
+fn the_full_pane_height_is_used_after_the_initial_resize() {
+    // The app starts a pane at 24 rows and resizes it to the real window height
+    // on the first frame. A stale scroll region used to stop scrolling at row
+    // 24, so older lines vanished while the bottom rows stayed blank.
+    let (_, dir, _) = run_script(
+        "full_height",
+        r#"
+[[step]]
+op = "wait_ms"
+ms = 800
+
+[[step]]
+op = "text"
+text = "for i in $(seq 1 90); do echo GRIDROW_$i; done\n"
+
+[[step]]
+op = "wait_screen"
+text = "GRIDROW_90"
+timeout_ms = 20000
+
+[[step]]
+op = "wait_ms"
+ms = 300
+
+[[step]]
+op = "snapshot"
+name = "full"
+
+[[step]]
+op = "quit"
+name = "bye"
+"#,
+    );
+    let full = snapshot(&dir, "full");
+    let rows: usize = field(&full, "rows")
+        .trim_matches('"')
+        .parse()
+        .expect("rows is a number");
+    assert!(
+        rows > 24,
+        "the test window should be taller than the 24-row start: {rows}"
+    );
+    let grid_rows = full.matches("GRIDROW_").count();
+    assert!(
+        grid_rows >= rows - 4,
+        "all {rows} rows should hold recent output (prompt takes the last lines), saw {grid_rows}: {full}"
+    );
+}
+
+#[test]
 fn splits_focus_and_equalize() {
     let (_, dir, _) = run_script(
         "splits",
